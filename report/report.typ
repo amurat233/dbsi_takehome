@@ -18,11 +18,11 @@
 
     The data structure I will use is the standard hash map lock manager implementation.
 
-    The locks held on a given tuple will be stored in a hashtable, indexed on the following string concatenation for a tuple $R(a,b)$ where $R$ is the relation name: "R a b". The choice of space as a delimeter is due to realtion names being spaceless. As stated in the spec as well, the entry $R(a,b)$ is unique in the entire database as relation names are unique and the tuple $(a,b)$ is unique within a table. The choice to use a string instead of a \<string, \<int,int\>\> tuple will be made more clearly in my answer to question 1.a.ii).
+    The locks held on a given tuple will be stored in a hashtable, indexed on a struct key `{Relation* rel, int col1, int col2}` with a combined hash on the relation pointer and the two integers. For a tuple $R(a,b)$, the key is `{&R, a, b}`. This is a valid index since relation names are unique and the tuple $(a,b)$ is unique within a table. The value `INT_MIN` is reserved as a wildcard sentinel (discussed in 1.a.ii) and is rejected by the system on insertion.
 
     The hashmap points to a Resource Control Block (RCB). The resource control block role is to point to a linked list of Lock Control Blocks (LCBs).
 
-    Each LCB in the linked list represents a lock request on a given tuple. It has the following fields: Transaction ID (the transaction that requested the lock), Tuple ID (the string representation discussed earlier), Lock Type (Shared, Exclusive Add, Exclusive Delete, Predicate), Lock Status (Active or Suspended).
+    Each LCB in the linked list represents a lock request on a given tuple. It has the following fields: Transaction ID (the transaction that requested the lock), Resource Key (the struct key described above), Lock Type (Shared, Exclusive Add, Exclusive Delete, Predicate), Lock Status (Active or Suspended).
 
     Also, each transaction maintains a list of LCBs it has requested, for efficient release of locks upon commit or rollback.
 
@@ -33,7 +33,7 @@
 
   + *Describe the data structures you will use to manage predicate locks necessary to correctly support serialisable transaction isolation and discuss your design rationale. The key issue is that one cannot place a lock on a tuple that currently does not exist in the database but may be inserted in future. You need to devise a way to express with reasonable granularity a condition of the form 'all tuples of the form XYZ are locked'. You should also think about which operations (insertion, deletion, or queries) are required to acquire predicate locks. While overly coarse-grained locking strategies that trivially block all concurrent operations on a relation may be penalised, you are strongly advised to keep your solution simple. (9 marks)*
 
-    For simplicity I will be using the same hashmap that stores tuple locks to store predicate locks. Under the current data model and given the current queries, the only kinds of predicate lock we may ever want to request are $R(a,\*)$, $R(\*,b)$, or $R(\*,\*)$. Here $*$ represents a wildcard. This is driven by the types of queries supported by the database. The only filtering we can do is related to index nest loop joins, as we do not support queries such as `R(a,b) such that a > 2`. This means we may have scans on entire relations (corresponding to the lock $R(*,*)$), or scans within nested loops where some variables are fixed in the outer loops (corresponding to $R(a,\*)$ and $R(\*,b)$).
+    For simplicity I will be using the same hashmap that stores tuple locks to store predicate locks. Under the current data model and given the current queries, the only kinds of predicate lock we may ever want to request are $R(a,\*)$, $R(\*,b)$, or $R(\*,\*)$. Here $*$ represents a wildcard, encoded as the reserved sentinel value `INT_MIN` in the integer fields of our struct key. This is driven by the types of queries supported by the database. The only filtering we can do is related to index nest loop joins, as we do not support queries such as `R(a,b) such that a > 2`. This means we may only have the following range queries: scans on entire relations (corresponding to the key `{&R, INT_MIN, INT_MIN}`), or scans within nested loops where some variables are fixed in the outer loops (corresponding to `{&R, a, INT_MIN}` and `{&R, INT_MIN, b}`).
 
     Under this system an exclusive lock on $R(a,b)$ conflicts with all of $R(a,\*)$, $R(\*,b)$, and $R(\*,\*)$. Also predicate locks are shared, meaning we do not have to check for existing predicates when we are granting a new one. When we want to add $R(a,b)$ to our database, we must check for the existence of any of the previously mentioned predicate locks. On the other hand, when requesting a predicate lock, we must check for any active write locks before granting the lock. The simplest way to do this is to maintain a list of all active `EXCLUSIVE ADD` locks, through which we can iterate. For example, if requesting $R(a,\*)$, we look through this list of active locks for tuples within relation $R$ on tuples with $a$ in the first position.
 
@@ -45,9 +45,22 @@
       request shared lock R(x1,b)
     ```
 
-    We only check for predicate lock conflicts when we have an `ADD` operation. `DELETE` cannot create phantom rows so it does not need to check for predicate locks.
+    We only check for predicate lock conflicts when we have an `ADD` operation. `DELETE` cannot create phantom rows so it does not need to check for predicate locks. It is worth noting that `EXCLUSIVE DELETE` locks do still conflict with `SHARED` read locks, so querying over a deleted row will still lead to suspension, as you'd expect. The overall conflict table looks like this.
 
-    Because our hashmap index is string based, we can easily find the RCB for a predicate lock by just using the wildcard character $\*$ in our string. For example, to check for lock $R(a,\*)$ we just use the index "R a \*".
+    #figure(
+      table(
+        columns: 5,
+        align: center,
+        table.header([Held ↓ \ Requested →], [Shared], [Excl Add], [Excl Delete], [Predicate]),
+        [*Shared*], [Y], [N], [N], [Y],
+        [*Excl Add*], [N], [N], [N], [N],
+        [*Excl Delete*], [N], [N], [N], [Y],
+        [*Predicate*], [Y], [N], [Y], [Y],
+      ),
+      caption: [Lock compatibility matrix. Y = compatible, N = conflict. Cross-key conflicts (tuple vs predicate) apply when the tuple falls within the predicate's range.],
+    )
+
+    Because our hashmap uses the struct key with `INT_MIN` as the wildcard sentinel, we can easily find the RCB for a predicate lock by constructing the appropriate key. For example, to check for lock $R(a,\*)$ we simply look up `{&R, a, INT_MIN}`.
 
     The LCBs for predicate locks are exactly the same as those for regular tuple locks, with the only restriction being that the "Lock Mode" is always "Shared".
 
@@ -55,7 +68,7 @@
 
     The lock manager would need to expose the following functions:
 
-    - `Status request_lock(Transaction& transaction, LockType type, string resource_id, std::list<LCB>::iterator& lcb_out)` — Requests a lock of the given type (read, add, delete, or predicate) on the given resource for the given transaction. If the lock can be granted immediately, it is made active and `OK` is returned. If a conflict exists, the system runs deadlock detection on the wait-for graph. If a deadlock is detected, the youngest transaction in the cycle is rolled back and deleted, the rollback procedure is handled by the transaction, but it involves the transaction requesting all of its locks to be released. If no deadlock is found, the LCB is added to the queue with status suspended and `SUSPENDED` is returned. The output parameter `lcb_out` provides an iterator to the created LCB, which the transaction stores for later release and upgrade requests.
+    - `Status request_lock(Transaction& transaction, LockType type, ResourceKey resource_id, std::list<LCB>::iterator& lcb_out)` — Requests a lock of the given type (read, add, delete, or predicate) on the given resource for the given transaction. If the lock can be granted immediately, it is made active and `OK` is returned. If a conflict exists, the system runs deadlock detection on the wait-for graph. If a deadlock is detected, the youngest transaction in the cycle is rolled back and deleted, the rollback procedure is handled by the transaction, but it involves the transaction requesting all of its locks to be released. If no deadlock is found, the LCB is added to the queue with status suspended and `SUSPENDED` is returned. The output parameter `lcb_out` provides an iterator to the created LCB, which the transaction stores for later release and upgrade requests. If `request_lock()` is called by a transaction for a lock it has already requested and which has been granted, then we ignore and return `DONE`, if it is for a lock that was previously suspended, we attempt to grant that lock without changing its position in the queue and proceed as expected.
 
       When checking for conflicts, the function considers both tuple-level and predicate-level locks. For an exclusive lock on R(a,b) requested by an ADD, it checks for conflicting predicate locks at R(a,\*), R(\*,b), and R(\*,\*). For a predicate lock request, it scans the list of active exclusive add locks for any that fall within the predicate's range.
 
@@ -78,45 +91,19 @@
   + *Describe functions that you believe your data structure should expose to the rest of the system. You should present the function signature and describe in a few sentences what each function is supposed to do. (2 marks)*
     - `Status insert(int a, int b)` - Inserts the tuple \<a,b> into the relation, returns `OK` if inserted successfully, `DONE` if already present in relation, `FAIL` otherwise.
     - `Status delete(int a, int b)` - Deletes (marks as deleted) tuple \<a,b> from the relation. `OK` if successful, `DONE` if already deleted or not present, `FAIL` otherwise.
-    - `vector<<int,int,bool>>& get_all_tuples` - Returns the a reference to the vector of all the tuples, used for scans of the entire dataset, such as for the outermost loop of an INLJ.
+    - `const std::list<Row>& get_all_tuples` - Returns the a reference to the list of all the tuples, used for scans of the entire dataset, such as for the outermost loop of an INLJ.
     - `list<row*> first_col_is(int b)` and `list<row*> second_col_is(int b)` - These are functions for accessing our index hashmaps. They return a list of pointers to the tuples. May include deleted rows, it is the responsibility of the caller to filter out deleted rows. Returns empty list if it cannot find the index in the map.
 
-    Note, we do not have any functions for rolling back actions, this is because it will be the responsibility of the transaction class to do so. This is because otherwise each relation would need to keep track of what actions were completed by each transaction, since releasing locks during rollback is already the responsibility of the transaction it makes sense to keep everything there.
+    Note, rollbacks are managed by the transaction, not by the relations, hence no mention here.
 + *Present the pseudo-code of an algorithm that can answer a query inside a transaction by index nested loop joins using the functions from your answers to Questions 1(a) and 1(b). You should not worry about query planning: you can use the join order given in the input. Discuss in a few sentences in your report how you handle cases when required locks cannot be established, as well as how you deal with suspending query evaluation. (8 marks)*
 
-  Suppose we have the following query: $R_1 (x_1,y_1),R_2 (x_2,y_2),...,R_(n)(x_n,y_n)$. Where ${R_i}_(i=1)^n$ not necessarily unique and ${x_i,y_i}$ are either variables or constants. In order to support suspension, I decided that the best approach would be to use the Iterator pattern to maintain query state. Upon calling next the iterator tries to fetch the next output tuple, while also requesting all necessary locks before outputing. If any lock is not granted, it lets the caller know and doesn't progress its state. Also, since the transaction class must keep track of all the locks it has requested, the iterator is also responsible for adding all requested locks to this list. Note that we do not have any logic for rollback here, as initialising rollback is handled by the lock manager, and the rollback itself is orchestrated by another part of the transaction code.
+  Suppose we have the following query: $R_1 (x_1,y_1),R_2 (x_2,y_2),...,R_(n)(x_n,y_n)$. Where ${R_i}_(i=1)^n$ not necessarily unique and ${x_i,y_i}$ are either variables or constants.
 
-  Here is the pseudocode for the transaction explaining how it would use the iterator class:
+  In order to support suspension, I decided that the best approach would be to use the Iterator pattern to maintain query state. Upon calling next the iterator tries to fetch the next output tuple, while also requesting all necessary locks before outputing.
 
-  ```java
-  function execute_query(txn, query_text):
-      atoms = parse_query(query_text)
-      for atom in atoms:
-          if not database.has_relation(atom.relation): return error
+  If any lock is not granted, it lets the caller know and doesn't progress its state. Also, since the transaction class must keep track of all the locks it has requested, the iterator is also responsible for adding all requested locks to this list. Note that we do not have any logic for rollback here, as initialising rollback is handled by the lock manager, and the rollback itself is orchestrated by another part of the transaction code.
 
-      txn.iterator = new QueryIterator(atoms, txn, lock_manager)
-      txn.answer_count = 0
-      txn.command_start = now()
-      run_query(txn)
-
-  function resume(txn):
-      txn.status = ACTIVE
-      run_query(txn)
-
-  function run_query(txn):
-      while (status = txn.iterator.next(result)) == OK:
-          print(result)
-          txn.answer_count++
-
-      if status == SUSPENDED:
-          txn.status = SUSPENDED; return
-      if status == FAIL:
-          return  // deadlock victim, already rolled back
-
-      print("Number of answers:", txn.answer_count)
-      print("Command time:", now() - txn.command_start, "ms")
-      txn.iterator = null
-  ```
+  The transaction class will have two functions, `start_query` which initialises the `QueryIterator` class and loops through it as far as it can until either completing the query or suspension. If the transaction becomes suspended, it also has a `resume_query` funtion which continues looping through the existing `QueryIterator` class until the end of the query or until we become suspended again.
 
   And here is the pseudocode for the iterator logic, we maintain a variable `level` to represent how deep in the for loop we are. The main logic is based around maintaining a dictionary `bindings` which maps variable names in the query to anything they have been bound to in outer levels of the loop:
 
@@ -129,8 +116,6 @@
           level = 0
           bindings = {}
           cursors = new Array(n, uninitialized)
-          has_predicate_lock = new Array(n, false)
-          cursor_position_locked = new Array(n, false)
           bound_at_level = new Array(n, empty list)
 
           // Constants are pre-bound so they behave identically to variables
@@ -146,7 +131,6 @@
                   level = level - 1
                   remove_bindings(bindings, bound_at_level[level])
                   cursors[level].advance()
-                  cursor_position_locked[level] = false
                   return OK
 
               atom = query_atoms[level]
@@ -157,7 +141,7 @@
                   status = request_lock(
                     txn,
                     Predicate,
-                    predicate_key(atom, bindings) // Outputs predicate key string.
+                    predicate_key(atom, bindings) // Outputs predicate ResourceKey.
                   )
                   if status == SUSPENDED: return SUSPENDED
                   if status == FAIL: return FAIL
@@ -170,24 +154,21 @@
               // so we get rid of that iterator and move out one level.
               if cursors[level].is_at_end():
                   cursors[level] = uninitialized
-                  has_predicate_lock[level] = false
                   level = level - 1
                   if level >= 0:
                       remove_bindings(bindings, bound_at_level[level])
                       cursors[level].advance()
-                      cursor_position_locked[level] = false
                   continue
 
               tuple = cursors[level].get_current_tuple()
 
-              // tuple_key outputs a string "R a b" corresponding to tuple R(a,b)
+              // tuple_key outputs a ResourceKey {&R, a, b} for tuple R(a,b)
               status = request_lock(txn, Shared, tuple_key(atom, tuple))
               if status == SUSPENDED: return SUSPENDED
               if status == FAIL: return FAIL
 
               if tuple.is_deleted or not consistent with bindings:
                   cursors[level].advance()
-                  cursor_position_locked[level] = false
                   continue
 
               extend bindings, record bound_at_level[level]
@@ -200,26 +181,35 @@
   function add(R,a,b):
       // ... Check for existence of R and other basic error checking
 
-      status = request_lock(txn, EXCLUSIVE_ADD, tuple_to_string(R,a,b))
+      // request_lock internally checks predicate conflicts for EXCLUSIVE_ADD
+      status = request_lock(txn, EXCLUSIVE_ADD, ResourceKey(&R, a, b))
       if status == SUSPENDED: return SUSPENDED
       if status == FAIL: return FAIL
 
       // lock granted so can add
       insert_status = R.insert(a,b);
+
+      // If action taken then we must store for rollback
+      if insert_status == OK:
+          self.actions.append(ADD, R, a, b)
       return insert_status
   ```
 + *Present the pseudo-code of an algorithm for deleting one tuple from a relation in the context of a transaction. (2 marks)*
 
   ```java
   function delete(R,a,b):
-      // ... Check for existence of R and other basic error checking
+    // ... Check for existence of R and other basic error checking
 
-      status = request_lock(txn, EXCLUSIVE_DELETE, tuple_to_string(R,a,b))
+      status = request_lock(txn, EXCLUSIVE_DELETE, ResourceKey(&R, a, b))
       if status == SUSPENDED: return SUSPENDED
       if status == FAIL: return FAIL
 
       // lock granted so can delete
       delete_status = R.delete(a,b);
+
+      // If action taken then we must store for rollback
+      if delete_status == OK:
+          self.actions.append(DELETE, R, a, b)
       return delete_status
   ```
 + *Present the pseudo-code of an algorithm for committing a transaction. (2 marks)*
