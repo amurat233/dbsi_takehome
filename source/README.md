@@ -92,11 +92,11 @@ source/
 
 ## Recommended implementation order
 
-1. **parser.cpp** — CSV reading + query string parsing (no dependencies)
-2. **relation.cpp** — Insert, remove, index lookup (depends on common.h)
-3. **wait_for_graph.cpp** — Cycle detection (self-contained)
-4. **lock_manager.cpp** — Conflict checking, predicate locks, deadlock (depends on wait_for_graph)
-5. **transaction.cpp** — Commit/rollback with undo log (depends on lock_manager, relation)
-6. **command.cpp** — AddCommand, DeleteCommand (depends on lock_manager, relation, transaction)
-7. **command.cpp** — QueryIterator + QueryCommand (depends on everything)
-8. **main.cpp** — Wire it all together
+[X] **parser.cpp** — CSV reading + query string parsing (no dependencies)
+[] **relation.cpp** — Insert, remove, index lookup (depends on common.h)
+[] **wait_for_graph.cpp** — Cycle detection (self-contained)
+[] **lock_manager.cpp** — Conflict checking, predicate locks, deadlock (depends on wait_for_graph)
+[] **transaction.cpp** — Commit/rollback with undo log (depends on lock_manager, relation)
+[] **command.cpp** — AddCommand, DeleteCommand (depends on lock_manager, relation, transaction)
+[] **command.cpp** — QueryIterator + QueryCommand (depends on everything)
+[] **main.cpp** — Wire it all together
