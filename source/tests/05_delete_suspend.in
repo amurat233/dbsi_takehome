@@ -1,0 +1,12 @@
+BEGIN T1
+ADD T1 R tests/data/R1.csv
+ADD T1 S tests/data/S1.csv
+QUERY T1 R(X,Y), S(Y,Z)
+BEGIN T2
+DELETE T2 R tests/data/R2.csv
+RESUME T2
+COMMIT T1
+RESUME T2
+QUERY T2 R(X,Y), S(Y,Z)
+COMMIT T2
+QUIT

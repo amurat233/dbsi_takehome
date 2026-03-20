@@ -1,0 +1,15 @@
+Transaction T1 was created.
+Relation R was created.
+Tuples added:
+3
+Relation S was created.
+Tuples added:
+4
+1,2,11
+1,2,12
+3,4,13
+3,4,14
+Number of answers:
+4
+Transaction T1 was committed.
+Goodbye!

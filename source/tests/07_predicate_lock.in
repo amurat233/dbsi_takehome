@@ -1,0 +1,17 @@
+BEGIN T1
+ADD T1 R tests/data/R1.csv
+ADD T1 S tests/data/S1.csv
+COMMIT T1
+BEGIN T4
+QUERY T4 R(X,Y), S(Y,Z)
+BEGIN T5
+QUERY T5 R(X,Y), S(Y,Z)
+ADD T5 S tests/data/S2.csv
+BEGIN T6
+DELETE T6 S tests/data/S3.csv
+COMMIT T6
+ROLLBACK T4
+RESUME T5
+QUERY T5 R(X,Y), S(Y,Z)
+COMMIT T5
+QUIT

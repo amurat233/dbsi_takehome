@@ -1,0 +1,18 @@
+Transaction T1 was created.
+Relation R was created.
+Tuples added:
+3
+Relation S was created.
+Tuples added:
+4
+Transaction T1 was rolled back.
+Transaction T2 was created.
+Tuples added:
+3
+1,2
+3,4
+5,6
+Number of answers:
+3
+Transaction T2 was committed.
+Goodbye!

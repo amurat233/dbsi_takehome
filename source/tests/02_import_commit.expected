@@ -1,0 +1,10 @@
+Transaction T1 was created.
+Relation R was created.
+Tuples added:
+3
+Relation S was created.
+Tuples added:
+4
+Transaction T1 was not suspended.
+Transaction T1 was committed.
+Goodbye!

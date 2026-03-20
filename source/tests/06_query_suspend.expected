@@ -1,0 +1,33 @@
+Transaction T1 was created.
+Relation R was created.
+Tuples added:
+3
+Relation S was created.
+Tuples added:
+4
+1,2,11
+1,2,12
+3,4,13
+3,4,14
+Number of answers:
+4
+Transaction T2 was created.
+Transaction T2 was suspended.
+Transaction T1 was committed.
+Resuming transaction T2.
+Tuples deleted:
+1
+1,2,11
+1,2,12
+Number of answers:
+2
+Transaction T3 was created.
+1,2,11
+1,2,12
+Transaction T3 was suspended.
+Transaction T2 was committed.
+Resuming transaction T3.
+Number of answers:
+2
+Transaction T3 was committed.
+Goodbye!

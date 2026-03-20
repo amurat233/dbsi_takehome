@@ -1,0 +1,5 @@
+ADD T1 R tests/data/R1.csv
+COMMIT T1
+ROLLBACK T1
+RESUME T1
+QUIT

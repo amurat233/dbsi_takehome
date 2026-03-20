@@ -1,0 +1,6 @@
+BEGIN T1
+ADD T1 R tests/data/R1.csv
+ADD T1 S tests/data/S1.csv
+QUERY T1 R(X,Y), S(Y,Z)
+COMMIT T1
+QUIT

@@ -1,0 +1,9 @@
+BEGIN T1
+ADD T1 R tests/data/R1.csv
+ADD T1 S tests/data/S1.csv
+ROLLBACK T1
+BEGIN T2
+ADD T2 R tests/data/R1.csv
+QUERY T2 R(X,Y)
+COMMIT T2
+QUIT
