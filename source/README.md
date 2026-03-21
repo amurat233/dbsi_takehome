@@ -93,7 +93,7 @@ source/
 ## Recommended implementation order
 
 [X] **parser.cpp** — CSV reading + query string parsing (no dependencies)
-[] **relation.cpp** — Insert, remove, index lookup (depends on common.h)
+[X] **relation.cpp** — Insert, remove, index lookup (depends on common.h)
 [] **wait_for_graph.cpp** — Cycle detection (self-contained)
 [] **lock_manager.cpp** — Conflict checking, predicate locks, deadlock (depends on wait_for_graph)
 [] **transaction.cpp** — Commit/rollback with undo log (depends on lock_manager, relation)

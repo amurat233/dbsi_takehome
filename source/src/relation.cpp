@@ -1,45 +1,61 @@
 #include "relation.h"
+#include "common.h"
 
-// ── insert ───────────────────────────────────────────────────────────────────
+Status Relation::insert(int a, int b)
+{
+    auto search = tuple_map_.find(std::pair<int, int>(a, b));
 
-Status Relation::insert(int a, int b) {
-    // TODO: implement
-    // 1. Check tuple_map_ for (a,b).
-    //    - If found and not deleted: return DONE (duplicate).
-    //    - If found and deleted: unmark deleted, return OK.
-    // 2. Otherwise: append Row{a, b, false} to tuples_,
-    //    add to tuple_map_, col1_index_, col2_index_.
-    return Status::FAIL;
+    // If it doesn't exist
+    if (search == tuple_map_.end())
+    {
+        tuples_.push_back({a, b, false});
+        tuple_map_[{a, b}] = &tuples_.back();
+        col1_index_[a].push_back(&tuples_.back());
+        col2_index_[b].push_back(&tuples_.back());
+    }
+    else if (search->second->deleted)
+    { // if deleted before
+        search->second->deleted = false;
+    }
+    else
+    {
+        return Status::DONE;
+    }
+    return Status::OK;
 }
 
-// ── remove ───────────────────────────────────────────────────────────────────
-
-Status Relation::remove(int a, int b) {
-    // TODO: implement
-    // 1. Check tuple_map_ for (a,b).
-    //    - If not found or already deleted: return DONE.
-    // 2. Mark row as deleted, return OK.
-    return Status::FAIL;
+Status Relation::remove(int a, int b)
+{
+    auto search = tuple_map_.find(std::pair<int, int>(a, b));
+    if (search == tuple_map_.end() || search->second->deleted)
+    {
+        return Status::DONE;
+    }
+    search->second->deleted = true;
+    return Status::OK;
 }
 
-// ── get_all_tuples ───────────────────────────────────────────────────────────
-
-const std::list<Row>& Relation::get_all_tuples() const {
+const std::list<Row> &Relation::get_all_tuples() const
+{
     return tuples_;
 }
 
-// ── first_col_is ─────────────────────────────────────────────────────────────
-
-std::vector<Row*> Relation::first_col_is(int val) {
-    // TODO: implement
-    // Look up col1_index_[val], return the vector (or empty if not found).
-    return {};
+std::vector<Row *> Relation::first_col_is(int val)
+{
+    auto search = col1_index_.find(val);
+    if (search == col1_index_.end())
+    {
+        return {};
+    }
+    return search->second;
 }
 
-// ── second_col_is ────────────────────────────────────────────────────────────
-
-std::vector<Row*> Relation::second_col_is(int val) {
-    // TODO: implement
-    // Look up col2_index_[val], return the vector (or empty if not found).
-    return {};
+std::vector<Row *> Relation::second_col_is(int val)
+{
+    auto search = col2_index_.find(val);
+    if (search == col2_index_.end())
+    {
+        return {};
+    }
+    return search->second;
 }
