@@ -20,7 +20,7 @@
 
     The locks held on a given tuple will be stored in a hashtable, indexed on a struct key `{Relation* rel, int col1, int col2}` with a combined hash on the relation pointer and the two integers. For a tuple $R(a,b)$, the key is `{&R, a, b}`. This is a valid index since relation names are unique and the tuple $(a,b)$ is unique within a table. The value `INT_MIN` is reserved as a wildcard sentinel (discussed in 1.a.ii) and is rejected by the system on insertion.
 
-    The hashmap points to a Resource Control Block (RCB). The resource control block role is to point to a linked list of Lock Control Blocks (LCBs).
+    The hashmap maps directly to a linked list of Lock Control Blocks (LCBs), with one list per resource key.
 
     Each LCB in the linked list represents a lock request on a given tuple. It has the following fields: Transaction ID (the transaction that requested the lock), Resource Key (the struct key described above), Lock Type (Shared, Exclusive Add, Exclusive Delete, Predicate), Lock Status (Active or Suspended).
 
@@ -60,7 +60,7 @@
       caption: [Lock compatibility matrix. Y = compatible, N = conflict. Cross-key conflicts (tuple vs predicate) apply when the tuple falls within the predicate's range.],
     )
 
-    Because our hashmap uses the struct key with `INT_MIN` as the wildcard sentinel, we can easily find the RCB for a predicate lock by constructing the appropriate key. For example, to check for lock $R(a,\*)$ we simply look up `{&R, a, INT_MIN}`.
+    Because our hashmap uses the struct key with `INT_MIN` as the wildcard sentinel, we can easily find the lock queue for a predicate lock by constructing the appropriate key. For example, to check for lock $R(a,\*)$ we simply look up `{&R, a, INT_MIN}`.
 
     The LCBs for predicate locks are exactly the same as those for regular tuple locks, with the only restriction being that the "Lock Mode" is always "Shared".
 

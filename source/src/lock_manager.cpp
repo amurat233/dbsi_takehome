@@ -1,54 +1,281 @@
 #include "lock_manager.h"
 #include "transaction.h"
+#include "database.h"
+
+#include <algorithm>
+#include <iostream>
+
+// ── Constructor ──────────────────────────────────────────────────────────────
+
+LockManager::LockManager()
+{
+    // Set the WFG age comparator: "a is younger than b" iff a was created later.
+    wfg_.set_age_comparator([this](const std::string &a, const std::string &b) -> bool
+                            {
+        auto a_it = txns_.find(a);
+        auto b_it = txns_.find(b);
+        if (a_it == txns_.end() || b_it == txns_.end()) return false;
+        return a_it->second->get_start_time() > b_it->second->get_start_time(); });
+}
+
+// ── Compatibility matrix ─────────────────────────────────────────────────────
+//
+//  Held ↓ \ Req →  | SHARED | EXCL_ADD | EXCL_DEL | PREDICATE
+//  SHARED           |   Y    |    N     |    N     |    Y
+//  EXCL_ADD         |   N    |    N     |    N     |    N
+//  EXCL_DEL         |   N    |    N     |    N     |    Y
+//  PREDICATE        |   Y    |    N     |    Y     |    Y
+
+bool LockManager::compatible(LockType held, LockType requested)
+{
+    if (held == LockType::SHARED)
+        return requested == LockType::SHARED || requested == LockType::PREDICATE;
+    if (held == LockType::EXCLUSIVE_ADD)
+        return false;
+    if (held == LockType::EXCLUSIVE_DELETE)
+        return requested == LockType::PREDICATE;
+    if (held == LockType::PREDICATE)
+        return requested == LockType::SHARED ||
+               requested == LockType::EXCLUSIVE_DELETE ||
+               requested == LockType::PREDICATE;
+    return false;
+}
+
+// ── Conflict detection ──────────────────────────────────────────────────────
+
+void LockManager::find_same_key_conflicts(const std::string &txn_id,
+                                           LockType type,
+                                           const ResourceKey &key,
+                                           std::unordered_set<std::string> &out,
+                                           std::list<LCB>::const_iterator stop_at)
+{
+    auto it = lock_table_.find(key);
+    if (it == lock_table_.end()) return;
+
+    // Walk the queue up to stop_at, checking ALL locks (active + suspended)
+    // from other txns. This enforces queue-order fairness — a new SHARED
+    // request won't jump ahead of a suspended EXCLUSIVE request.
+    for (auto lcb_it = it->second.cbegin(); lcb_it != stop_at; ++lcb_it)
+    {
+        if (lcb_it->txn_id != txn_id && !compatible(lcb_it->type, type))
+        {
+            out.insert(lcb_it->txn_id);
+        }
+    }
+}
+
+void LockManager::find_cross_key_conflicts(const std::string &txn_id,
+                                            LockType type,
+                                            const ResourceKey &key,
+                                            std::unordered_set<std::string> &out)
+{
+    if (type == LockType::EXCLUSIVE_ADD)
+    {
+        // An ADD on R(a,b) conflicts with predicate locks at R(a,*), R(*,b), R(*,*)
+        ResourceKey pred_keys[3] = {
+            {key.rel, key.col1, INT_MIN},
+            {key.rel, INT_MIN, key.col2},
+            {key.rel, INT_MIN, INT_MIN}};
+
+        for (const auto &pk : pred_keys)
+        {
+            auto it = lock_table_.find(pk);
+            if (it == lock_table_.end()) continue;
+
+            for (const auto &lcb : it->second)
+            {
+                if (lcb.txn_id != txn_id &&
+                    lcb.status == LockStatus::ACTIVE &&
+                    lcb.type == LockType::PREDICATE)
+                {
+                    out.insert(lcb.txn_id);
+                }
+            }
+        }
+    }
+    else if (type == LockType::PREDICATE)
+    {
+        // A predicate lock conflicts with active EXCLUSIVE_ADD locks within range
+        for (const auto *lcb : active_add_locks_)
+        {
+            if (lcb->txn_id == txn_id) continue;
+            if (lcb->key.rel != key.rel) continue;
+
+            bool col1_match = (key.col1 == INT_MIN || key.col1 == lcb->key.col1);
+            bool col2_match = (key.col2 == INT_MIN || key.col2 == lcb->key.col2);
+
+            if (col1_match && col2_match)
+                out.insert(lcb->txn_id);
+        }
+    }
+}
+
+std::unordered_set<std::string> LockManager::find_conflicts(const std::string &txn_id,
+                                                              LockType type,
+                                                              const ResourceKey &key,
+                                                              std::list<LCB>::const_iterator stop_at)
+{
+    std::unordered_set<std::string> conflicts;
+    find_same_key_conflicts(txn_id, type, key, conflicts, stop_at);
+    find_cross_key_conflicts(txn_id, type, key, conflicts);
+    return conflicts;
+}
 
 // ── request_lock ─────────────────────────────────────────────────────────────
 
-Status LockManager::request_lock(const std::string& txn_id,
+Status LockManager::request_lock(Transaction &txn,
                                  LockType type,
-                                 const ResourceKey& key,
-                                 std::list<LCB>::iterator& lcb_out) {
-    // TODO: implement
-    // 1. Look up (or create) the RCB for `key` in lock_table_.
-    // 2. Check if this txn already holds a lock on this key.
-    //    - If active: return DONE.
-    //    - If suspended: attempt to grant without changing queue position.
-    // 3. Check for conflicts via has_conflict().
-    // 4. If no conflict: create active LCB, add to queue, set lcb_out, return OK.
-    //    - If EXCLUSIVE_ADD, also add to active_add_locks_.
-    // 5. If conflict: build wait-for edges, run deadlock detection.
-    //    - Deadlock found: roll back youngest txn (may be this one).
-    //    - No deadlock: add suspended LCB to queue, return SUSPENDED.
-    return Status::FAIL;
+                                 const ResourceKey &key,
+                                 std::list<LCB>::iterator &lcb_out)
+{
+    const std::string &tid = txn.get_tid();
+    txns_[tid] = &txn;
+
+    // ── 1. Check if this txn already holds the same lock on this key ─────
+
+    auto table_it = lock_table_.find(key);
+    if (table_it != lock_table_.end())
+    {
+        for (auto it = table_it->second.begin(); it != table_it->second.end(); ++it)
+        {
+            if (it->txn_id == tid && it->type == type)
+            {
+                if (it->status == LockStatus::ACTIVE)
+                {
+                    // Already granted — nothing to do
+                    lcb_out = it;
+                    return Status::DONE;
+                }
+
+                // Suspended — re-check if conflicts before this position have cleared
+                auto conflicts = find_conflicts(tid, type, key, it);
+                if (conflicts.empty())
+                {
+                    it->status = LockStatus::ACTIVE;
+                    if (type == LockType::EXCLUSIVE_ADD)
+                        active_add_locks_.push_back(&(*it));
+                    lcb_out = it;
+                    return Status::OK;
+                }
+
+                // Still conflicted, remain suspended
+                return Status::SUSPENDED;
+            }
+        }
+    }
+
+    // ── 2. Check for conflicts ───────────────────────────────────────────
+    // New lock goes at end of queue, so check all existing entries.
+
+    auto &queue = lock_table_[key]; // creates empty list if absent
+    auto conflicts = find_conflicts(tid, type, key, queue.end());
+
+    if (conflicts.empty())
+    {
+        // Grant immediately
+        queue.push_back({tid, key, type, LockStatus::ACTIVE});
+        lcb_out = std::prev(queue.end());
+        if (type == LockType::EXCLUSIVE_ADD)
+            active_add_locks_.push_back(&(*lcb_out));
+        return Status::OK;
+    }
+
+    // ── 3. Conflict: add WFG edges and check for deadlock ────────────────
+
+    for (const auto &holder : conflicts)
+        wfg_.add_edge(tid, holder);
+
+    std::string youngest;
+    if (wfg_.detect_cycle(tid, youngest))
+    {
+        // Deadlock detected — roll back the youngest transaction in the cycle
+        std::cout << "A deadlock was detected, and transaction "
+                  << youngest << " was rolled back." << std::endl;
+
+        if (youngest == tid)
+        {
+            // We are the victim — caller must handle cleanup
+            wfg_.remove_edges_for(tid);
+            return Status::FAIL;
+        }
+
+        // Roll back someone else
+        auto victim_it = txns_.find(youngest);
+        if (victim_it != txns_.end())
+        {
+            Transaction *victim = victim_it->second;
+            victim->rollback(*this, *db_);
+            // transaction_finished() is called by rollback, which cleans up
+            // wfg_ and txns_ for the victim.
+            rolled_back_txns_.push_back(youngest);
+        }
+
+        // Re-check: the victim's locks are gone, can we grant now?
+        // Our lock would go at end of queue.
+        wfg_.remove_edges_for(tid);
+        conflicts = find_conflicts(tid, type, key, queue.end());
+
+        if (conflicts.empty())
+        {
+            queue.push_back({tid, key, type, LockStatus::ACTIVE});
+            lcb_out = std::prev(queue.end());
+            if (type == LockType::EXCLUSIVE_ADD)
+                active_add_locks_.push_back(&(*lcb_out));
+            return Status::OK;
+        }
+
+        // Still conflicted with someone else after rollback — re-add edges
+        for (const auto &holder : conflicts)
+            wfg_.add_edge(tid, holder);
+    }
+
+    // ── 4. No deadlock (or still conflicted after resolution) — suspend ──
+
+    queue.push_back({tid, key, type, LockStatus::SUSPENDED});
+    lcb_out = std::prev(queue.end());
+    return Status::SUSPENDED;
 }
 
 // ── upgrade_lock ─────────────────────────────────────────────────────────────
 
-Status LockManager::upgrade_lock(std::list<LCB>::iterator& lcb) {
-    // TODO: implement
+Status LockManager::upgrade_lock(std::list<LCB>::iterator &lcb)
+{
+    // TODO: implement when needed
     // Remove the shared lock and request a new exclusive lock placed after
     // all current shared locks in the queue.
+    (void)lcb;
     return Status::FAIL;
 }
 
 // ── release_lock ─────────────────────────────────────────────────────────────
 
-Status LockManager::release_lock(std::list<LCB>::iterator& lcb) {
-    // TODO: implement
-    // 1. If EXCLUSIVE_ADD, remove from active_add_locks_.
-    // 2. Remove LCB from the RCB queue.
-    // 3. Remove wait-for graph edges for this txn if applicable.
-    // 4. If RCB queue is now empty, optionally remove from lock_table_.
-    return Status::FAIL;
+Status LockManager::release_lock(std::list<LCB>::iterator &lcb)
+{
+    // Remove from active_add_locks_ before erasing the LCB
+    if (lcb->type == LockType::EXCLUSIVE_ADD && lcb->status == LockStatus::ACTIVE)
+    {
+        auto it = std::find(active_add_locks_.begin(), active_add_locks_.end(), &(*lcb));
+        if (it != active_add_locks_.end())
+            active_add_locks_.erase(it);
+    }
+
+    // Remove LCB from the queue
+    const ResourceKey key = lcb->key;
+    auto table_it = lock_table_.find(key);
+    if (table_it != lock_table_.end())
+    {
+        table_it->second.erase(lcb);
+        if (table_it->second.empty())
+            lock_table_.erase(table_it);
+    }
+
+    return Status::OK;
 }
 
-// ── has_conflict ─────────────────────────────────────────────────────────────
+// ── transaction_finished ─────────────────────────────────────────────────────
 
-bool LockManager::has_conflict(const std::string& txn_id,
-                               LockType type,
-                               const ResourceKey& key) {
-    // TODO: implement
-    // For tuple locks: check same-key conflicts using the compatibility matrix.
-    // For EXCLUSIVE_ADD: also check predicate locks at R(a,*), R(*,b), R(*,*).
-    // For PREDICATE: scan active_add_locks_ for any tuple within the range.
-    return false;
+void LockManager::transaction_finished(const std::string &tid)
+{
+    wfg_.remove_edges_for(tid);
+    txns_.erase(tid);
 }

@@ -1,6 +1,7 @@
 #ifndef WAIT_FOR_GRAPH_H
 #define WAIT_FOR_GRAPH_H
 
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -30,14 +31,14 @@ public:
 
     // Provide a callback so the graph can determine which txn is youngest.
     // This is set once by the transaction manager at startup / when needed.
-    using AgeFn = bool (*)(const std::string& a, const std::string& b);
+    using AgeFn = std::function<bool(const std::string& a, const std::string& b)>;
     void set_age_comparator(AgeFn fn);
 
 private:
     // adjacency list: node → set of nodes it waits on
     std::unordered_map<std::string, std::unordered_set<std::string>> adj_;
 
-    AgeFn is_younger_ = nullptr; // returns true if a is younger than b
+    AgeFn is_younger_; // returns true if a is younger than b
 };
 
 #endif // WAIT_FOR_GRAPH_H

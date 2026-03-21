@@ -7,66 +7,98 @@
 #include <list>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 // Forward declarations
 class Transaction;
+class Database;
 
 // ── Lock Control Block ───────────────────────────────────────────────────────
 
-struct LCB {
+struct LCB
+{
     std::string txn_id;
     ResourceKey key;
-    LockType    type;
-    LockStatus  status;
-};
-
-// ── Resource Control Block ───────────────────────────────────────────────────
-
-struct RCB {
-    std::list<LCB> queue;
+    LockType type;
+    LockStatus status;
 };
 
 // ── Lock Manager ─────────────────────────────────────────────────────────────
 
-class LockManager {
+class LockManager
+{
 public:
-    LockManager() = default;
+    LockManager();
 
-    // Request a lock of the given type on `key` for transaction `txn_id`.
+    // Must be called before any deadlock-triggered rollback can occur.
+    void set_database(Database *db) { db_ = db; }
+
+    // Request a lock of the given type on `key` for the given transaction.
     // On success (immediate grant): sets lcb_out, returns OK.
     // On conflict with no deadlock: suspends, returns SUSPENDED.
     // On conflict with deadlock: rolls back youngest txn, may return OK or SUSPENDED or FAIL.
     // If lock already held by this txn: returns DONE.
-    Status request_lock(const std::string& txn_id,
+    Status request_lock(Transaction &txn,
                         LockType type,
-                        const ResourceKey& key,
-                        std::list<LCB>::iterator& lcb_out);
+                        const ResourceKey &key,
+                        std::list<LCB>::iterator &lcb_out);
 
     // Upgrade a SHARED lock to EXCLUSIVE_ADD or EXCLUSIVE_DELETE.
-    Status upgrade_lock(std::list<LCB>::iterator& lcb);
+    Status upgrade_lock(std::list<LCB>::iterator &lcb);
 
     // Release a single lock. Caller (Transaction) iterates its own lock list.
-    Status release_lock(std::list<LCB>::iterator& lcb);
+    Status release_lock(std::list<LCB>::iterator &lcb);
 
-    // Access to the wait-for graph (used by transaction manager for deadlock info)
-    WaitForGraph& get_wait_for_graph() { return wfg_; }
+    // Called after a transaction commits or rolls back to clean up WFG edges
+    // and the internal txn pointer map.
+    void transaction_finished(const std::string &tid);
+
+    // Txns rolled back by deadlock detection. Caller checks & clears after
+    // each command execution so it can erase them from its own txn map.
+    const std::vector<std::string> &get_rolled_back_txns() const { return rolled_back_txns_; }
+    void clear_rolled_back_txns() { rolled_back_txns_.clear(); }
 
 private:
-    std::unordered_map<ResourceKey, RCB, ResourceKeyHash> lock_table_;
+    std::unordered_map<ResourceKey, std::list<LCB>, ResourceKeyHash> lock_table_;
+
+    // Built incrementally from request_lock() calls — maps txn ID to Transaction*.
+    std::unordered_map<std::string, Transaction *> txns_;
 
     // Registry of all active EXCLUSIVE_ADD locks, for predicate conflict checks.
-    std::vector<LCB*> active_add_locks_;
+    std::vector<LCB *> active_add_locks_;
 
     WaitForGraph wfg_;
+    Database *db_ = nullptr;
+    std::vector<std::string> rolled_back_txns_;
 
-    // ── Internal helpers ─────────────────────────────────────────────────
+    // ── Conflict detection helpers ────────────────────────────────────────
 
-    // Check whether granting `type` on `key` for `txn_id` conflicts with
-    // any existing lock (both same-key and cross-key predicate checks).
-    bool has_conflict(const std::string& txn_id,
-                      LockType type,
-                      const ResourceKey& key);
+    // Returns the set of txn IDs with conflicting locks.
+    // `stop_at` limits same-key queue scanning (pass queue.end() for new requests).
+    std::unordered_set<std::string> find_conflicts(const std::string &txn_id,
+                                                    LockType type,
+                                                    const ResourceKey &key,
+                                                    std::list<LCB>::const_iterator stop_at);
+
+    // Same-key conflicts: walks the queue for `key` up to (but not including)
+    // `stop_at`, checking the compatibility matrix against ALL locks (active +
+    // suspended) from other txns.  This enforces queue-order fairness.
+    // Pass queue.end() to check the entire queue (for new lock requests).
+    void find_same_key_conflicts(const std::string &txn_id,
+                                  LockType type,
+                                  const ResourceKey &key,
+                                  std::unordered_set<std::string> &out,
+                                  std::list<LCB>::const_iterator stop_at);
+
+    // Cross-key conflicts: ADD vs predicate locks, PREDICATE vs active adds.
+    void find_cross_key_conflicts(const std::string &txn_id,
+                                   LockType type,
+                                   const ResourceKey &key,
+                                   std::unordered_set<std::string> &out);
+
+    // Lock compatibility matrix. Returns true if `held` and `requested` are compatible.
+    static bool compatible(LockType held, LockType requested);
 };
 
 #endif // LOCK_MANAGER_H
