@@ -96,7 +96,7 @@ source/
 [X] **relation.cpp** — Insert, remove, index lookup (depends on common.h)
 [X] **wait_for_graph.cpp** — Cycle detection (self-contained)
 [X] **lock_manager.cpp** — Conflict checking, predicate locks, deadlock (depends on wait_for_graph)
-[] **transaction.cpp** — Commit/rollback with undo log (depends on lock_manager, relation)
-[] **command.cpp** — AddCommand, DeleteCommand (depends on lock_manager, relation, transaction)
-[] **command.cpp** — QueryIterator + QueryCommand (depends on everything)
+[X] **transaction.cpp** — Commit/rollback with undo log (depends on lock_manager, relation)
+[X] **command.cpp** — AddCommand, DeleteCommand (depends on lock_manager, relation, transaction)
+[X] **command.cpp** — QueryIterator + QueryCommand (depends on everything)
 [] **main.cpp** — Wire it all together
