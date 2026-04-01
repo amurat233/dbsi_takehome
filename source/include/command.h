@@ -36,6 +36,7 @@ public:
     //   SUSPENDED – blocked on a lock, state preserved for later resume
     //   FAIL      – unrecoverable error
     virtual Status execute() = 0;
+    virtual void print_result() const {}
 };
 
 // ── AddCommand ───────────────────────────────────────────────────────────────
@@ -51,6 +52,7 @@ public:
                const std::vector<std::pair<int,int>>& tuples);
 
     Status execute() override;
+    void print_result() const override;
 
     int get_tuples_added() const { return tuples_added_; }
 
@@ -78,6 +80,7 @@ public:
                   const std::vector<std::pair<int,int>>& tuples);
 
     Status execute() override;
+    void print_result() const override;
 
     int get_tuples_deleted() const { return tuples_deleted_; }
 
@@ -162,6 +165,7 @@ public:
                  const std::vector<QueryAtom>& atoms);
 
     Status execute() override;
+    void print_result() const override;
 
     int get_answer_count() const { return answer_count_; }
 

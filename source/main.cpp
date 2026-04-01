@@ -81,8 +81,8 @@ static void handle_resume(const std::string& tid) {
         return;
     }
 
-    // Command finished — print results based on command type.
-    // TODO: print tuples added/deleted/answers depending on command type.
+    // Command finished — print results.
+    cmd->print_result();
 
     txn->release_pending_command();
     txn->set_status(TransactionStatus::DONE);
@@ -120,8 +120,7 @@ static void handle_add(const std::string& tid, const std::string& rel,
         return;
     }
 
-    std::cout << "Tuples added:" << std::endl;
-    std::cout << cmd->get_tuples_added() << std::endl;
+    cmd->print_result();
     txn->set_status(TransactionStatus::DONE);
     std::cout << "Command time:" << std::endl;
     std::cout << txn->get_command_elapsed_ms() << " ms" << std::endl;
@@ -156,8 +155,7 @@ static void handle_delete(const std::string& tid, const std::string& rel,
         return;
     }
 
-    std::cout << "Tuples deleted:" << std::endl;
-    std::cout << cmd->get_tuples_deleted() << std::endl;
+    cmd->print_result();
     txn->set_status(TransactionStatus::DONE);
     std::cout << "Command time:" << std::endl;
     std::cout << txn->get_command_elapsed_ms() << " ms" << std::endl;
@@ -199,8 +197,7 @@ static void handle_query(const std::string& tid, const std::string& query_text) 
         return;
     }
 
-    std::cout << "Number of answers:" << std::endl;
-    std::cout << cmd->get_answer_count() << std::endl;
+    cmd->print_result();
     txn->set_status(TransactionStatus::DONE);
     std::cout << "Command time:" << std::endl;
     std::cout << txn->get_command_elapsed_ms() << " ms" << std::endl;

@@ -45,6 +45,11 @@ Status AddCommand::execute() {
     return Status::OK;
 }
 
+void AddCommand::print_result() const {
+    std::cout << "Tuples added:" << std::endl;
+    std::cout << tuples_added_ << std::endl;
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // DeleteCommand
 // ═════════════════════════════════════════════════════════════════════════════
@@ -82,6 +87,11 @@ Status DeleteCommand::execute() {
     }
 
     return Status::OK;
+}
+
+void DeleteCommand::print_result() const {
+    std::cout << "Tuples deleted:" << std::endl;
+    std::cout << tuples_deleted_ << std::endl;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -225,6 +235,11 @@ Status QueryCommand::execute() {
         ++answer_count_;
     }
     return Status::OK;
+}
+
+void QueryCommand::print_result() const {
+    std::cout << "Number of answers:" << std::endl;
+    std::cout << answer_count_ << std::endl;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

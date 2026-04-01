@@ -99,4 +99,4 @@ source/
 [X] **transaction.cpp** — Commit/rollback with undo log (depends on lock_manager, relation)
 [X] **command.cpp** — AddCommand, DeleteCommand (depends on lock_manager, relation, transaction)
 [X] **command.cpp** — QueryIterator + QueryCommand (depends on everything)
-[] **main.cpp** — Wire it all together
+[X] **main.cpp** — Wire it all together
