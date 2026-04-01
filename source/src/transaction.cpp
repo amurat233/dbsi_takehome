@@ -35,24 +35,32 @@ void Transaction::log_action(ActionType type, const std::string& rel, int a, int
 // ── Commit ───────────────────────────────────────────────────────────────────
 
 void Transaction::commit(LockManager& lm) {
-    // TODO: implement
-    // Release all locks held by this transaction.
-    // for (auto& lcb : locks_) { lm.release_lock(lcb); }
-    // locks_.clear();
+    for (auto& lcb : locks_) {
+        lm.release_lock(lcb);
+    }
+    locks_.clear();
+    actions_.clear();
+    lm.transaction_finished(tid_);
 }
 
 // ── Rollback ─────────────────────────────────────────────────────────────────
 
 void Transaction::rollback(LockManager& lm, Database& db) {
-    // TODO: implement
-    // 1. Undo actions in reverse order:
-    //    - ADD  → call relation.remove(a,b)
-    //    - DELETE → call relation.insert(a,b)
-    // 2. Release all locks.
-    // for (auto it = actions_.rbegin(); it != actions_.rend(); ++it) { ... }
-    // for (auto& lcb : locks_) { lm.release_lock(lcb); }
-    // locks_.clear();
-    // actions_.clear();
+    for (auto it = actions_.rbegin(); it != actions_.rend(); ++it) {
+        Relation* rel = db.get_relation(it->relation);
+        if (!rel) continue;
+        if (it->type == ActionType::ADD) {
+            rel->remove(it->col1, it->col2);
+        } else {
+            rel->insert(it->col1, it->col2);
+        }
+    }
+    for (auto& lcb : locks_) {
+        lm.release_lock(lcb);
+    }
+    locks_.clear();
+    actions_.clear();
+    lm.transaction_finished(tid_);
 }
 
 // ── Pending command management ───────────────────────────────────────────────

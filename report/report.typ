@@ -18,7 +18,7 @@
 
     The data structure I will use is the standard hash map lock manager implementation.
 
-    The locks held on a given tuple will be stored in a hashtable, indexed on a struct key `{Relation* rel, int col1, int col2}` with a combined hash on the relation pointer and the two integers. For a tuple $R(a,b)$, the key is `{&R, a, b}`. This is a valid index since relation names are unique and the tuple $(a,b)$ is unique within a table. The value `INT_MIN` is reserved as a wildcard sentinel (discussed in 1.a.ii) and is rejected by the system on insertion.
+    The locks held on a given tuple will be stored in a hashtable, indexed on a struct key `{string rel, int col1, int col2}` with a combined hash on the relation name string and the two integers. For a tuple $R(a,b)$, the key is `{"R", a, b}`. This is a valid index since relation names are unique and the tuple $(a,b)$ is unique within a table. The value `INT_MIN` is reserved as a wildcard sentinel (discussed in 1.a.ii) and is rejected by the system on insertion.
 
     The hashmap maps directly to a linked list of Lock Control Blocks (LCBs), with one list per resource key.
 
@@ -33,7 +33,7 @@
 
   + *Describe the data structures you will use to manage predicate locks necessary to correctly support serialisable transaction isolation and discuss your design rationale. The key issue is that one cannot place a lock on a tuple that currently does not exist in the database but may be inserted in future. You need to devise a way to express with reasonable granularity a condition of the form 'all tuples of the form XYZ are locked'. You should also think about which operations (insertion, deletion, or queries) are required to acquire predicate locks. While overly coarse-grained locking strategies that trivially block all concurrent operations on a relation may be penalised, you are strongly advised to keep your solution simple. (9 marks)*
 
-    For simplicity I will be using the same hashmap that stores tuple locks to store predicate locks. Under the current data model and given the current queries, the only kinds of predicate lock we may ever want to request are $R(a,\*)$, $R(\*,b)$, or $R(\*,\*)$. Here $*$ represents a wildcard, encoded as the reserved sentinel value `INT_MIN` in the integer fields of our struct key. This is driven by the types of queries supported by the database. The only filtering we can do is related to index nest loop joins, as we do not support queries such as `R(a,b) such that a > 2`. This means we may only have the following range queries: scans on entire relations (corresponding to the key `{&R, INT_MIN, INT_MIN}`), or scans within nested loops where some variables are fixed in the outer loops (corresponding to `{&R, a, INT_MIN}` and `{&R, INT_MIN, b}`).
+    For simplicity I will be using the same hashmap that stores tuple locks to store predicate locks. Under the current data model and given the current queries, the only kinds of predicate lock we may ever want to request are $R(a,\*)$, $R(\*,b)$, or $R(\*,\*)$. Here $*$ represents a wildcard, encoded as the reserved sentinel value `INT_MIN` in the integer fields of our struct key. This is driven by the types of queries supported by the database. The only filtering we can do is related to index nest loop joins, as we do not support queries such as `R(a,b) such that a > 2`. This means we may only have the following range queries: scans on entire relations (corresponding to the key `{"R", INT_MIN, INT_MIN}`), or scans within nested loops where some variables are fixed in the outer loops (corresponding to `{"R", a, INT_MIN}` and `{"R", INT_MIN, b}`).
 
     Under this system an exclusive lock on $R(a,b)$ conflicts with all of $R(a,\*)$, $R(\*,b)$, and $R(\*,\*)$. Also predicate locks are shared, meaning we do not have to check for existing predicates when we are granting a new one. When we want to add $R(a,b)$ to our database, we must check for the existence of any of the previously mentioned predicate locks. On the other hand, when requesting a predicate lock, we must check for any active write locks before granting the lock. The simplest way to do this is to maintain a list of all active `EXCLUSIVE ADD` locks, through which we can iterate. For example, if requesting $R(a,\*)$, we look through this list of active locks for tuples within relation $R$ on tuples with $a$ in the first position.
 
@@ -60,9 +60,11 @@
       caption: [Lock compatibility matrix. Y = compatible, N = conflict. Cross-key conflicts (tuple vs predicate) apply when the tuple falls within the predicate's range.],
     )
 
-    Because our hashmap uses the struct key with `INT_MIN` as the wildcard sentinel, we can easily find the lock queue for a predicate lock by constructing the appropriate key. For example, to check for lock $R(a,\*)$ we simply look up `{&R, a, INT_MIN}`.
+    Because our hashmap uses the struct key with `INT_MIN` as the wildcard sentinel, we can easily find the lock queue for a predicate lock by constructing the appropriate key. For example, to check for lock $R(a,\*)$ we simply look up `{"R", a, INT_MIN}`.
 
     The LCBs for predicate locks are exactly the same as those for regular tuple locks, with the only restriction being that the "Lock Mode" is always "Shared".
+
+    *Cross-key starvation prevention.* For locks on the same resource, queue ordering naturally prevents starvation: a new shared lock request will not be granted if a suspended exclusive request is ahead of it in the queue. However, predicate locks and tuple-level add locks reside on different resource keys (e.g. $R(a,\*)$ vs $R(a,b)$), so they live in separate queues with no inherent ordering between them. This creates a starvation risk: a suspended add request could be indefinitely blocked if new predicate locks keep being granted on the overlapping range. To address this, each LCB is assigned a monotonically increasing global sequence number at creation time. When checking cross-key conflicts, the system also considers _suspended_ locks from other transactions that have a lower sequence number (i.e. were requested earlier). This ensures that a newer predicate lock will not be granted ahead of an older suspended add lock that conflicts with it, and vice versa.
 
   + *Describe the functions that your data structures for lock management should expose to the rest of the system to support tuple-level and predicate locking. You should present the function signatures, describe in a few sentences what each function does, outline a possible implementation, and discuss how your functions behave when lock conflicts are encountered. Recall that your system is supposed to eagerly detect deadlocks and roll back the youngest transaction involved in a lock cycle. You may, but are not required to provide pseudo-code for function implementation. (6 marks)*
 
@@ -162,7 +164,7 @@
 
               tuple = cursors[level].get_current_tuple()
 
-              // tuple_key outputs a ResourceKey {&R, a, b} for tuple R(a,b)
+              // tuple_key outputs a ResourceKey {"R", a, b} for tuple R(a,b)
               status = request_lock(txn, Shared, tuple_key(atom, tuple))
               if status == SUSPENDED: return SUSPENDED
               if status == FAIL: return FAIL
@@ -182,7 +184,7 @@
       // ... Check for existence of R and other basic error checking
 
       // request_lock internally checks predicate conflicts for EXCLUSIVE_ADD
-      status = request_lock(txn, EXCLUSIVE_ADD, ResourceKey(&R, a, b))
+      status = request_lock(txn, EXCLUSIVE_ADD, ResourceKey("R", a, b))
       if status == SUSPENDED: return SUSPENDED
       if status == FAIL: return FAIL
 
@@ -200,7 +202,7 @@
   function delete(R,a,b):
     // ... Check for existence of R and other basic error checking
 
-      status = request_lock(txn, EXCLUSIVE_DELETE, ResourceKey(&R, a, b))
+      status = request_lock(txn, EXCLUSIVE_DELETE, ResourceKey("R", a, b))
       if status == SUSPENDED: return SUSPENDED
       if status == FAIL: return FAIL
 

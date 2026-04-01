@@ -25,7 +25,20 @@ $(TARGET): $(OBJECTS)
 test: $(TARGET)
 	@./tests/run_tests.sh
 
-clean:
-	rm -f $(TARGET) $(OBJECTS)
+# Lock manager unit tests
+TEST_LM_SRC = tests/test_lock_manager.cpp \
+              $(SRCDIR)/lock_manager.cpp \
+              $(SRCDIR)/wait_for_graph.cpp \
+              $(SRCDIR)/transaction.cpp \
+              $(SRCDIR)/command.cpp \
+              $(SRCDIR)/database.cpp \
+              $(SRCDIR)/relation.cpp
 
-.PHONY: all clean test
+test_lock_manager: $(TEST_LM_SRC)
+	$(CXX) $(CXXFLAGS) -o $@ $^
+	./test_lock_manager
+
+clean:
+	rm -f $(TARGET) $(OBJECTS) test_lock_manager
+
+.PHONY: all clean test test_lock_manager

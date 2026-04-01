@@ -34,9 +34,9 @@ struct Row {
 // ── ResourceKey ──────────────────────────────────────────────────────────────
 // Identifies a lockable resource.  INT_MIN in col1/col2 is the wildcard
 // sentinel used for predicate locks:
-//   R(a, *)  → { "R", a, INT_MIN }
-//   R(*, b)  → { "R", INT_MIN, b }
-//   R(*, *)  → { "R", INT_MIN, INT_MIN }
+//   R(a, *)  → { rel="R", a, INT_MIN }
+//   R(*, b)  → { rel="R", INT_MIN, b }
+//   R(*, *)  → { rel="R", INT_MIN, INT_MIN }
 
 struct ResourceKey {
     std::string rel;

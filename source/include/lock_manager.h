@@ -22,6 +22,7 @@ struct LCB
     ResourceKey key;
     LockType type;
     LockStatus status;
+    size_t seq;  // Global sequence number — used to enforce cross-key fairness.
 };
 
 // ── Lock Manager ─────────────────────────────────────────────────────────────
@@ -68,6 +69,14 @@ private:
     // Registry of all active EXCLUSIVE_ADD locks, for predicate conflict checks.
     std::vector<LCB *> active_add_locks_;
 
+    // Registry of ALL EXCLUSIVE_ADD locks (active + suspended), for cross-key
+    // starvation prevention.  A predicate lock with a higher seq than a
+    // suspended add lock will not be granted.
+    std::vector<LCB *> all_add_locks_;
+
+    // Monotonic counter assigned to each new LCB for cross-key ordering.
+    size_t next_seq_ = 0;
+
     WaitForGraph wfg_;
     Database *db_ = nullptr;
     std::vector<std::string> rolled_back_txns_;
@@ -79,7 +88,8 @@ private:
     std::unordered_set<std::string> find_conflicts(const std::string &txn_id,
                                                     LockType type,
                                                     const ResourceKey &key,
-                                                    std::list<LCB>::const_iterator stop_at);
+                                                    std::list<LCB>::const_iterator stop_at,
+                                                    size_t req_seq);
 
     // Same-key conflicts: walks the queue for `key` up to (but not including)
     // `stop_at`, checking the compatibility matrix against ALL locks (active +
@@ -92,10 +102,12 @@ private:
                                   std::list<LCB>::const_iterator stop_at);
 
     // Cross-key conflicts: ADD vs predicate locks, PREDICATE vs active adds.
+    // Also checks suspended cross-key locks with lower seq for starvation prevention.
     void find_cross_key_conflicts(const std::string &txn_id,
                                    LockType type,
                                    const ResourceKey &key,
-                                   std::unordered_set<std::string> &out);
+                                   std::unordered_set<std::string> &out,
+                                   size_t req_seq);
 
     // Lock compatibility matrix. Returns true if `held` and `requested` are compatible.
     static bool compatible(LockType held, LockType requested);
