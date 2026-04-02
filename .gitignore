@@ -1,1 +1,14 @@
 *.pdf
+
+# Compiled binaries
+source/dbsi
+source/dbsi_asan
+
+# Object files
+*.o
+
+# Debug symbols
+*.dSYM/
+
+# macOS metadata
+.DS_Store
