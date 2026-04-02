@@ -18,10 +18,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -154,49 +152,30 @@ static std::string rel_from_update_name(const std::string& stem) {
     return (pos != std::string::npos) ? stem.substr(pos + 1) : stem;
 }
 
-// ── Table printing ────────────────────────────────────────────────────────────
+// ── Output helpers ────────────────────────────────────────────────────────────
 
-static constexpr int COL_STEP   = 8;
-static constexpr int COL_ACTION = 32;
-static constexpr int COL_TIME   = 10;
-static constexpr int COL_ANS    = 12;
-
-static void print_header() {
-    std::cout << std::left
-              << std::setw(COL_STEP)   << "Step"
-              << std::setw(COL_ACTION) << "Action"
-              << std::right
-              << std::setw(COL_TIME)   << "Time (ms)"
-              << std::setw(COL_ANS)    << "# Answers"
-              << "\n"
-              << std::string(COL_STEP + COL_ACTION + COL_TIME + COL_ANS, '-')
-              << "\n";
+static void print_timing(const std::string& label, long long ms) {
+    std::cout << "  " << label << " " << ms << " ms\n";
 }
 
-static void print_row(const std::string& step,
-                      const std::string& action,
-                      long long ms,
-                      int answers = -1) {
-    std::cout << std::left
-              << std::setw(COL_STEP)   << step
-              << std::setw(COL_ACTION) << action
-              << std::right
-              << std::setw(COL_TIME)   << ms;
-    if (answers >= 0)
-        std::cout << std::setw(COL_ANS) << answers;
-    else
-        std::cout << std::setw(COL_ANS) << "";
-    std::cout << "\n";
-}
-
-static void print_divider() {
-    std::cout << std::string(COL_STEP + COL_ACTION + COL_TIME + COL_ANS, '-') << "\n";
+static void print_query_timing(int q, long long ms, int answers) {
+    std::cout << "  Q" << q << ": " << ms << " ms, " << answers << " answers\n";
 }
 
 // ── Benchmark steps ──────────────────────────────────────────────────────────
 
-// Step 1: import all data → rollback.
+static std::string read_file(const fs::path& f) {
+    std::ifstream ifs(f);
+    std::string text((std::istreambuf_iterator<char>(ifs)), {});
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' '))
+        text.pop_back();
+    return text;
+}
+
+// ── Benchmark steps ──────────────────────────────────────────────────────────
+
 static void step1(const std::vector<fs::path>& data_files) {
+    std::cout << "Step 1: import + rollback\n";
     Transaction& txn = begin_txn("T_s1");
     long long import_ms = 0;
     for (const auto& f : data_files) {
@@ -204,14 +183,12 @@ static void step1(const std::vector<fs::path>& data_files) {
         import_ms += ms;
     }
     long long rollback_ms = rollback_txn("T_s1");
-
-    print_row("Step 1", "Import:", import_ms);
-    print_row("",       "Rollback:", rollback_ms);
-    print_divider();
+    print_timing("import:", import_ms);
+    print_timing("rollback:", rollback_ms);
 }
 
-// Step 2: import all data → commit.
 static void step2(const std::vector<fs::path>& data_files) {
+    std::cout << "Step 2: import + commit\n";
     Transaction& txn = begin_txn("T_s2");
     long long import_ms = 0;
     for (const auto& f : data_files) {
@@ -219,96 +196,63 @@ static void step2(const std::vector<fs::path>& data_files) {
         import_ms += ms;
     }
     long long commit_ms = commit_txn("T_s2");
-
-    print_row("Step 2", "Import:", import_ms);
-    print_row("",       "Commit:", commit_ms);
-    print_divider();
+    print_timing("import:", import_ms);
+    print_timing("commit:", commit_ms);
 }
 
-// Step 3: evaluate all queries → commit.
 static void step3(const std::vector<fs::path>& query_files) {
+    std::cout << "Step 3: queries + commit\n";
     Transaction& txn = begin_txn("T_s3");
-
     int q = 1;
     for (const auto& f : query_files) {
-        std::ifstream ifs(f);
-        std::string text((std::istreambuf_iterator<char>(ifs)), {});
-        // Trim trailing whitespace/newlines.
-        while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' '))
-            text.pop_back();
-
-        auto atoms = parse_query(text);
+        auto atoms = parse_query(read_file(f));
         auto [answers, ms] = run_query(txn, atoms);
-        print_row("Step 3", "Query " + std::to_string(q++) + ":", ms, answers);
+        print_query_timing(q++, ms, answers);
     }
-
-    long long commit_ms = commit_txn("T_s3");
-    print_row("", "Commit:", commit_ms);
-    print_divider();
+    print_timing("commit:", commit_txn("T_s3"));
 }
 
-// Step 4: delete each update file in its own open transaction → rollback all.
 static void step4(const std::vector<fs::path>& update_files) {
+    std::cout << "Step 4: delete each update (separate txns) + rollback all\n";
     std::vector<std::string> open_tids;
     long long total_delete_ms = 0;
-
     for (size_t i = 0; i < update_files.size(); ++i) {
-        const auto& f  = update_files[i];
-        std::string rel = rel_from_update_name(f.stem().string());
+        std::string rel = rel_from_update_name(update_files[i].stem().string());
         std::string tid = "T_s4_" + std::to_string(i + 1);
         Transaction& txn = begin_txn(tid);
         open_tids.push_back(tid);
-
-        auto [deleted, ms] = run_delete(txn, rel, f.string());
+        auto [deleted, ms] = run_delete(txn, rel, update_files[i].string());
         total_delete_ms += ms;
     }
-
     long long total_rollback_ms = 0;
     for (const auto& tid : open_tids)
         total_rollback_ms += rollback_txn(tid);
-
-    print_row("Step 4", "Deletion:", total_delete_ms);
-    print_row("",       "Rollback:", total_rollback_ms);
-    print_divider();
+    print_timing("deletion:", total_delete_ms);
+    print_timing("rollback:", total_rollback_ms);
 }
 
-// Step 5: delete all update files in a single transaction → commit.
 static void step5(const std::vector<fs::path>& update_files) {
+    std::cout << "Step 5: delete all updates (single txn) + commit\n";
     Transaction& txn = begin_txn("T_s5");
     long long total_delete_ms = 0;
-
     for (const auto& f : update_files) {
-        std::string rel = rel_from_update_name(f.stem().string());
-        auto [deleted, ms] = run_delete(txn, rel, f.string());
+        auto [deleted, ms] = run_delete(txn, rel_from_update_name(f.stem().string()), f.string());
         total_delete_ms += ms;
     }
-
-    long long commit_ms = commit_txn("T_s5");
-
-    print_row("Step 5", "Deletion:", total_delete_ms);
-    print_row("",       "Commit:", commit_ms);
-    print_divider();
+    print_timing("deletion:", total_delete_ms);
+    print_timing("commit:", commit_txn("T_s5"));
 }
 
-// Step 6: evaluate all queries (post-deletion) → commit.
 static void step6(const std::vector<fs::path>& query_files) {
+    std::cout << "Step 6: queries (post-deletion) + commit\n";
     Transaction& txn = begin_txn("T_s6");
-
     int q = 1;
     for (const auto& f : query_files) {
-        std::ifstream ifs(f);
-        std::string text((std::istreambuf_iterator<char>(ifs)), {});
-        while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' '))
-            text.pop_back();
-
-        auto atoms = parse_query(text);
+        auto atoms = parse_query(read_file(f));
         auto [answers, ms] = run_query(txn, atoms);
-        print_row("Step 6", "Query " + std::to_string(q++) + ":", ms, answers);
+        print_query_timing(q++, ms, answers);
     }
-
-    long long commit_ms = commit_txn("T_s6");
-    print_row("", "Commit:", commit_ms);
-    print_divider();
+    print_timing("commit:", commit_txn("T_s6"));
 }
 
 // ── Entry point ──────────────────────────────────────────────────────────────
@@ -330,11 +274,6 @@ int main() {
     auto data_files   = sorted_files(data_dir);
     auto query_files  = sorted_files(queries_dir);
     auto update_files = sorted_files(updates_dir);
-
-    std::cout << "DBSI Benchmark  (" << data_files.size()   << " relations, "
-                                     << query_files.size()  << " queries, "
-                                     << update_files.size() << " update files)\n\n";
-    print_header();
 
     step1(data_files);
     step2(data_files);
