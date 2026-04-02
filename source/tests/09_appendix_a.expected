@@ -1,0 +1,84 @@
+Transaction T1 was created.
+Relation R was created.
+Tuples added:
+3
+Relation S was created.
+Tuples added:
+4
+Transaction T1 was not suspended.
+1,2,11
+1,2,12
+3,4,13
+3,4,14
+Number of answers:
+4
+Transaction T2 was created.
+Transaction T2 was suspended.
+Resuming transaction T2.
+Transaction T2 was suspended.
+Transaction T1 was committed.
+Resuming transaction T2.
+Tuples deleted:
+1
+1,2,11
+1,2,12
+Number of answers:
+2
+Transaction T3 was created.
+1,2,11
+1,2,12
+Transaction T3 was suspended.
+Transaction T2 was committed.
+Resuming transaction T3.
+Number of answers:
+2
+Transaction T3 was committed.
+Transaction T4 was created.
+1,2,11
+1,2,12
+Number of answers:
+2
+Transaction T5 was created.
+1,2,11
+1,2,12
+Number of answers:
+2
+Transaction T5 was suspended.
+Transaction T6 was created.
+Tuples deleted:
+1
+Transaction T6 was committed.
+Transaction T4 was rolled back.
+Resuming transaction T5.
+Tuples added:
+1
+1,2,11
+1,2,12
+5,6,15
+Number of answers:
+3
+Transaction T5 was committed.
+Transaction T7 was created.
+1,2,11
+1,2,12
+5,6,15
+Number of answers:
+3
+Transaction T8 was created.
+1,2,11
+1,2,12
+5,6,15
+Number of answers:
+3
+Transaction T8 was suspended.
+A deadlock was detected, and transaction T8 was rolled back.
+Tuples added:
+1
+1,2,11
+1,2,12
+5,6,15
+5,6,16
+Number of answers:
+4
+Transaction T7 was committed.
+Goodbye!

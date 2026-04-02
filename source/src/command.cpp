@@ -5,6 +5,7 @@
 #include "relation.h"
 
 #include <iostream>
+#include <set>
 
 // ═════════════════════════════════════════════════════════════════════════════
 // AddCommand
@@ -29,7 +30,10 @@ Status AddCommand::execute() {
         std::list<LCB>::iterator lcb;
         Status status = lm_.request_lock(txn_, LockType::EXCLUSIVE_ADD,
                                           ResourceKey{relation_name_, a, b}, lcb);
-        if (status == Status::SUSPENDED) return Status::SUSPENDED;
+        if (status == Status::SUSPENDED) {
+            txn_.add_lock(lcb);
+            return Status::SUSPENDED;
+        }
         if (status == Status::FAIL) return Status::FAIL;
 
         if (status == Status::OK)
@@ -73,7 +77,10 @@ Status DeleteCommand::execute() {
         std::list<LCB>::iterator lcb;
         Status status = lm_.request_lock(txn_, LockType::EXCLUSIVE_DELETE,
                                           ResourceKey{relation_name_, a, b}, lcb);
-        if (status == Status::SUSPENDED) return Status::SUSPENDED;
+        if (status == Status::SUSPENDED) {
+            txn_.add_lock(lcb);
+            return Status::SUSPENDED;
+        }
         if (status == Status::FAIL) return Status::FAIL;
 
         if (status == Status::OK)
@@ -145,7 +152,10 @@ Status QueryIterator::next(std::map<std::string, int>& result_out) {
             std::list<LCB>::iterator lcb;
             Status status = lm_.request_lock(txn_, LockType::PREDICATE,
                                               predicate_key(atom), lcb);
-            if (status == Status::SUSPENDED) return Status::SUSPENDED;
+            if (status == Status::SUSPENDED) {
+                txn_.add_lock(lcb);
+                return Status::SUSPENDED;
+            }
             if (status == Status::FAIL) return Status::FAIL;
             if (status == Status::OK) txn_.add_lock(lcb);
 
@@ -186,7 +196,10 @@ Status QueryIterator::next(std::map<std::string, int>& result_out) {
         std::list<LCB>::iterator lcb;
         Status status = lm_.request_lock(txn_, LockType::SHARED,
                                           tuple_key(atom, *row), lcb);
-        if (status == Status::SUSPENDED) return Status::SUSPENDED;
+        if (status == Status::SUSPENDED) {
+            txn_.add_lock(lcb);
+            return Status::SUSPENDED;
+        }
         if (status == Status::FAIL) return Status::FAIL;
         if (status == Status::OK) txn_.add_lock(lcb);
 
@@ -213,7 +226,16 @@ QueryCommand::QueryCommand(Transaction& txn,
                            LockManager& lm,
                            Database& db,
                            const std::vector<QueryAtom>& atoms)
-    : iter_(txn, lm, db, atoms) {}
+    : iter_(txn, lm, db, atoms) {
+    // Build ordered list of unique variable names (non-constants)
+    std::set<std::string> seen;
+    for (const auto& atom : atoms) {
+        if (!is_integer(atom.term1) && seen.insert(atom.term1).second)
+            var_order_.push_back(atom.term1);
+        if (!is_integer(atom.term2) && seen.insert(atom.term2).second)
+            var_order_.push_back(atom.term2);
+    }
+}
 
 Status QueryCommand::execute() {
     std::map<std::string, int> result;
@@ -223,13 +245,10 @@ Status QueryCommand::execute() {
         if (s == Status::FAIL) return Status::FAIL;
         if (s == Status::DONE) break;
 
-        // Print non-constant bindings (variables only)
-        bool first = true;
-        for (const auto& [var, val] : result) {
-            if (is_integer(var)) continue;
-            if (!first) std::cout << ", ";
-            std::cout << var << "=" << val;
-            first = false;
+        // Print variable values in query order, comma-separated
+        for (size_t i = 0; i < var_order_.size(); ++i) {
+            if (i > 0) std::cout << ",";
+            std::cout << result.at(var_order_[i]);
         }
         std::cout << "\n";
         ++answer_count_;

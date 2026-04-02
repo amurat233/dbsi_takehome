@@ -171,6 +171,7 @@ public:
 
 private:
     QueryIterator iter_;
+    std::vector<std::string> var_order_;   // unique variables in query order
     int answer_count_ = 0;
 };
 

@@ -195,6 +195,7 @@ Status LockManager::request_lock(Transaction &txn,
                 }
 
                 // Still conflicted, remain suspended
+                lcb_out = it;
                 return Status::SUSPENDED;
             }
         }

@@ -16,7 +16,11 @@
 
 static Database db;
 static LockManager lm;
-static std::unordered_map<std::string, Transaction> transactions;
+static std::unordered_map<std::string, std::unique_ptr<Transaction>> transactions;
+
+static void init() {
+    lm.set_database(&db);
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -26,7 +30,7 @@ static Transaction* find_txn(const std::string& tid) {
         std::cout << "Transaction " << tid << " does not exist." << std::endl;
         return nullptr;
     }
-    return &it->second;
+    return it->second.get();
 }
 
 // ── Command handlers ─────────────────────────────────────────────────────────
@@ -36,7 +40,7 @@ static void handle_begin(const std::string& tid) {
         std::cout << "Transaction " << tid << " already exists." << std::endl;
         return;
     }
-    transactions.emplace(tid, Transaction(tid));
+    transactions.emplace(tid, std::make_unique<Transaction>(tid));
     std::cout << "Transaction " << tid << " was created." << std::endl;
 }
 
@@ -206,6 +210,7 @@ static void handle_query(const std::string& tid, const std::string& query_text) 
 // ── REPL ─────────────────────────────────────────────────────────────────────
 
 int main() {
+    init();
     std::string line;
     while (true) {
         std::cout << "> " << std::flush;

@@ -19,6 +19,8 @@ Transaction T1 was committed.
 Resuming transaction T2.
 Tuples deleted:
 1
+1,2,11
+1,2,12
 Number of answers:
 2
 Transaction T2 was committed.

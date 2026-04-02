@@ -6,6 +6,10 @@ Relation S was created.
 Tuples added:
 4
 Transaction T1 was committed.
+Transaction T2 was created.
+Tuples deleted:
+1
+Transaction T2 was committed.
 Transaction T4 was created.
 1,2,11
 1,2,12

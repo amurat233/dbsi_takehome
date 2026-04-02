@@ -25,6 +25,9 @@ long long Transaction::get_command_elapsed_ms() const {
 // ── Lock tracking ────────────────────────────────────────────────────────────
 
 void Transaction::add_lock(std::list<LCB>::iterator lcb) {
+    for (const auto& existing : locks_) {
+        if (existing == lcb) return;  // already tracked
+    }
     locks_.push_back(lcb);
 }
 

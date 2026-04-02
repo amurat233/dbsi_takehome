@@ -2,6 +2,9 @@ BEGIN T1
 ADD T1 R tests/data/R1.csv
 ADD T1 S tests/data/S1.csv
 COMMIT T1
+BEGIN T2
+DELETE T2 R tests/data/R2.csv
+COMMIT T2
 BEGIN T4
 QUERY T4 R(X,Y), S(Y,Z)
 BEGIN T5
