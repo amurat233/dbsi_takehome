@@ -4,7 +4,7 @@
 
 #include <iostream>
 
-// ── Constructor ──────────────────────────────────────────────────────────────
+// Constructor
 
 LockManager::LockManager()
 {
@@ -17,9 +17,9 @@ LockManager::LockManager()
         return a_it->second->get_start_time() > b_it->second->get_start_time(); });
 }
 
-// ── Compatibility matrix ─────────────────────────────────────────────────────
+// Compatibility matrix
 //
-//  Held ↓ \ Req →  | SHARED | EXCL_ADD | EXCL_DEL | PREDICATE
+//  Held    \ Req    | SHARED | EXCL_ADD | EXCL_DEL | PREDICATE
 //  SHARED           |   Y    |    N     |    N     |    Y
 //  EXCL_ADD         |   N    |    N     |    N     |    N
 //  EXCL_DEL         |   N    |    N     |    N     |    Y
@@ -40,16 +40,17 @@ bool LockManager::compatible(LockType held, LockType requested)
     return false;
 }
 
-// ── Conflict detection ──────────────────────────────────────────────────────
+// Conflict detection
 
 void LockManager::find_same_key_conflicts(const std::string &txn_id,
-                                           LockType type,
-                                           const ResourceKey &key,
-                                           std::unordered_set<std::string> &out,
-                                           std::list<LCB>::const_iterator stop_at)
+                                          LockType type,
+                                          const ResourceKey &key,
+                                          std::unordered_set<std::string> &out,
+                                          std::list<LCB>::const_iterator stop_at)
 {
     auto it = lock_table_.find(key);
-    if (it == lock_table_.end()) return;
+    if (it == lock_table_.end())
+        return;
 
     // Walk the queue up to stop_at, checking ALL locks (active + suspended)
     // from other txns. This enforces queue-order fairness — a new SHARED
@@ -64,10 +65,10 @@ void LockManager::find_same_key_conflicts(const std::string &txn_id,
 }
 
 void LockManager::find_cross_key_conflicts(const std::string &txn_id,
-                                            LockType type,
-                                            const ResourceKey &key,
-                                            std::unordered_set<std::string> &out,
-                                            size_t req_seq)
+                                           LockType type,
+                                           const ResourceKey &key,
+                                           std::unordered_set<std::string> &out,
+                                           size_t req_seq)
 {
     if (type == LockType::EXCLUSIVE_ADD)
     {
@@ -82,12 +83,15 @@ void LockManager::find_cross_key_conflicts(const std::string &txn_id,
         for (const auto &pk : pred_keys)
         {
             auto it = lock_table_.find(pk);
-            if (it == lock_table_.end()) continue;
+            if (it == lock_table_.end())
+                continue;
 
             for (const auto &lcb : it->second)
             {
-                if (lcb.txn_id == txn_id) continue;
-                if (lcb.type != LockType::PREDICATE) continue;
+                if (lcb.txn_id == txn_id)
+                    continue;
+                if (lcb.type != LockType::PREDICATE)
+                    continue;
                 bool conflicts = (lcb.status == LockStatus::ACTIVE) ||
                                  (lcb.status == LockStatus::SUSPENDED && lcb.seq < req_seq);
                 if (conflicts)
@@ -102,12 +106,15 @@ void LockManager::find_cross_key_conflicts(const std::string &txn_id,
         // arrived before this request (lower seq), to prevent starvation.
         for (const auto *lcb : add_locks_)
         {
-            if (lcb->txn_id == txn_id) continue;
-            if (lcb->key.rel != key.rel) continue;
+            if (lcb->txn_id == txn_id)
+                continue;
+            if (lcb->key.rel != key.rel)
+                continue;
 
             bool col1_match = (key.col1 == INT_MIN || key.col1 == lcb->key.col1);
             bool col2_match = (key.col2 == INT_MIN || key.col2 == lcb->key.col2);
-            if (!col1_match || !col2_match) continue;
+            if (!col1_match || !col2_match)
+                continue;
 
             bool conflicts = (lcb->status == LockStatus::ACTIVE) ||
                              (lcb->status == LockStatus::SUSPENDED && lcb->seq < req_seq);
@@ -118,10 +125,10 @@ void LockManager::find_cross_key_conflicts(const std::string &txn_id,
 }
 
 std::unordered_set<std::string> LockManager::find_conflicts(const std::string &txn_id,
-                                                              LockType type,
-                                                              const ResourceKey &key,
-                                                              std::list<LCB>::const_iterator stop_at,
-                                                              size_t req_seq)
+                                                            LockType type,
+                                                            const ResourceKey &key,
+                                                            std::list<LCB>::const_iterator stop_at,
+                                                            size_t req_seq)
 {
     std::unordered_set<std::string> conflicts;
     find_same_key_conflicts(txn_id, type, key, conflicts, stop_at);

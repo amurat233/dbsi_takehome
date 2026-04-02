@@ -76,7 +76,7 @@ std::vector<QueryAtom> parse_query(const std::string &text)
 
         if (i >= text.size() || text[i] != ',')
         {
-            // Malformed atom — skip
+            // Malformed atom -> skip
             continue;
         }
         ++i; // consume ','

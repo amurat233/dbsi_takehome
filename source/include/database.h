@@ -6,22 +6,22 @@
 #include <string>
 #include <unordered_map>
 
-// ── Database ─────────────────────────────────────────────────────────────────
-// Collection of named relations.
+// A database is just a collection of named relations.
 
-class Database {
+class Database
+{
 public:
     Database() = default;
 
     // Returns pointer to relation, or nullptr if it doesn't exist.
-    Relation* get_relation(const std::string& name);
+    Relation *get_relation(const std::string &name);
 
     // Creates a new relation with the given name. Returns a reference.
     // If the relation already exists, returns the existing one.
-    Relation& create_relation(const std::string& name);
+    Relation &create_relation(const std::string &name);
 
     // Check existence.
-    bool has_relation(const std::string& name) const;
+    bool has_relation(const std::string &name) const;
 
 private:
     std::unordered_map<std::string, Relation> relations_;

@@ -12,31 +12,36 @@
 #include <string>
 #include <unordered_map>
 
-// ── Transaction Manager (global state) ───────────────────────────────────────
+// Global state objects
 
 static Database db;
 static LockManager lm;
 static std::unordered_map<std::string, std::unique_ptr<Transaction>> transactions;
 
-static void init() {
+static void init()
+{
     lm.set_database(&db);
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// Transaction helpers
 
-static Transaction* find_txn(const std::string& tid) {
+static Transaction *find_txn(const std::string &tid)
+{
     auto it = transactions.find(tid);
-    if (it == transactions.end()) {
+    if (it == transactions.end())
+    {
         std::cout << "Transaction " << tid << " does not exist." << std::endl;
         return nullptr;
     }
     return it->second.get();
 }
 
-// ── Command handlers ─────────────────────────────────────────────────────────
+// Command helpers
 
-static void handle_begin(const std::string& tid) {
-    if (transactions.count(tid)) {
+static void handle_begin(const std::string &tid)
+{
+    if (transactions.count(tid))
+    {
         std::cout << "Transaction " << tid << " already exists." << std::endl;
         return;
     }
@@ -44,9 +49,11 @@ static void handle_begin(const std::string& tid) {
     std::cout << "Transaction " << tid << " was created." << std::endl;
 }
 
-static void handle_commit(const std::string& tid) {
-    Transaction* txn = find_txn(tid);
-    if (!txn) return;
+static void handle_commit(const std::string &tid)
+{
+    Transaction *txn = find_txn(tid);
+    if (!txn)
+        return;
 
     txn->start_command_timer();
     txn->commit(lm);
@@ -57,9 +64,11 @@ static void handle_commit(const std::string& tid) {
     std::cout << elapsed << " ms" << std::endl;
 }
 
-static void handle_rollback(const std::string& tid) {
-    Transaction* txn = find_txn(tid);
-    if (!txn) return;
+static void handle_rollback(const std::string &tid)
+{
+    Transaction *txn = find_txn(tid);
+    if (!txn)
+        return;
 
     txn->start_command_timer();
     txn->rollback(lm, db);
@@ -70,30 +79,35 @@ static void handle_rollback(const std::string& tid) {
     std::cout << elapsed << " ms" << std::endl;
 }
 
-static void handle_resume(const std::string& tid) {
-    Transaction* txn = find_txn(tid);
-    if (!txn) return;
+static void handle_resume(const std::string &tid)
+{
+    Transaction *txn = find_txn(tid);
+    if (!txn)
+        return;
 
-    if (txn->get_status() != TransactionStatus::SUSPENDED) {
+    if (txn->get_status() != TransactionStatus::SUSPENDED)
+    {
         std::cout << "Transaction " << tid << " was not suspended." << std::endl;
         return;
     }
 
     std::cout << "Resuming transaction " << tid << "." << std::endl;
 
-    Command* cmd = txn->get_pending_command();
-    if (!cmd) return;
+    Command *cmd = txn->get_pending_command();
+    if (!cmd)
+        return;
 
     txn->set_status(TransactionStatus::ACTIVE);
     Status result = cmd->execute();
 
-    if (result == Status::SUSPENDED) {
+    if (result == Status::SUSPENDED)
+    {
         txn->set_status(TransactionStatus::SUSPENDED);
         std::cout << "Transaction " << tid << " was suspended." << std::endl;
         return;
     }
 
-    // Command finished — print results.
+    // Command finished, print results.
     cmd->print_result();
 
     txn->release_pending_command();
@@ -102,18 +116,22 @@ static void handle_resume(const std::string& tid) {
     std::cout << txn->get_command_elapsed_ms() << " ms" << std::endl;
 }
 
-static void handle_add(const std::string& tid, const std::string& rel,
-                       const std::string& filepath) {
-    Transaction* txn = find_txn(tid);
-    if (!txn) return;
+static void handle_add(const std::string &tid, const std::string &rel,
+                       const std::string &filepath)
+{
+    Transaction *txn = find_txn(tid);
+    if (!txn)
+        return;
 
-    if (txn->get_status() == TransactionStatus::SUSPENDED) {
+    if (txn->get_status() == TransactionStatus::SUSPENDED)
+    {
         std::cout << "Transaction " << tid << " is suspended." << std::endl;
         return;
     }
 
     // Create relation if needed.
-    if (!db.has_relation(rel)) {
+    if (!db.has_relation(rel))
+    {
         db.create_relation(rel);
         std::cout << "Relation " << rel << " was created." << std::endl;
     }
@@ -125,7 +143,8 @@ static void handle_add(const std::string& tid, const std::string& rel,
     txn->set_status(TransactionStatus::ACTIVE);
     Status result = cmd->execute();
 
-    if (result == Status::SUSPENDED) {
+    if (result == Status::SUSPENDED)
+    {
         txn->set_pending_command(std::move(cmd));
         txn->set_status(TransactionStatus::SUSPENDED);
         std::cout << "Transaction " << tid << " was suspended." << std::endl;
@@ -138,17 +157,21 @@ static void handle_add(const std::string& tid, const std::string& rel,
     std::cout << txn->get_command_elapsed_ms() << " ms" << std::endl;
 }
 
-static void handle_delete(const std::string& tid, const std::string& rel,
-                          const std::string& filepath) {
-    Transaction* txn = find_txn(tid);
-    if (!txn) return;
+static void handle_delete(const std::string &tid, const std::string &rel,
+                          const std::string &filepath)
+{
+    Transaction *txn = find_txn(tid);
+    if (!txn)
+        return;
 
-    if (txn->get_status() == TransactionStatus::SUSPENDED) {
+    if (txn->get_status() == TransactionStatus::SUSPENDED)
+    {
         std::cout << "Transaction " << tid << " is suspended." << std::endl;
         return;
     }
 
-    if (!db.has_relation(rel)) {
+    if (!db.has_relation(rel))
+    {
         std::cout << "Relation " << rel << " does not exist." << std::endl;
         return;
     }
@@ -160,7 +183,8 @@ static void handle_delete(const std::string& tid, const std::string& rel,
     txn->set_status(TransactionStatus::ACTIVE);
     Status result = cmd->execute();
 
-    if (result == Status::SUSPENDED) {
+    if (result == Status::SUSPENDED)
+    {
         txn->set_pending_command(std::move(cmd));
         txn->set_status(TransactionStatus::SUSPENDED);
         std::cout << "Transaction " << tid << " was suspended." << std::endl;
@@ -173,24 +197,30 @@ static void handle_delete(const std::string& tid, const std::string& rel,
     std::cout << txn->get_command_elapsed_ms() << " ms" << std::endl;
 }
 
-static void handle_query(const std::string& tid, const std::string& query_text) {
-    Transaction* txn = find_txn(tid);
-    if (!txn) return;
+static void handle_query(const std::string &tid, const std::string &query_text)
+{
+    Transaction *txn = find_txn(tid);
+    if (!txn)
+        return;
 
-    if (txn->get_status() == TransactionStatus::SUSPENDED) {
+    if (txn->get_status() == TransactionStatus::SUSPENDED)
+    {
         std::cout << "Transaction " << tid << " is suspended." << std::endl;
         return;
     }
 
     auto atoms = parse_query(query_text);
-    if (atoms.empty()) {
+    if (atoms.empty())
+    {
         std::cout << "Error: could not parse query." << std::endl;
         return;
     }
 
     // Check that all referenced relations exist.
-    for (const auto& atom : atoms) {
-        if (!db.has_relation(atom.relation)) {
+    for (const auto &atom : atoms)
+    {
+        if (!db.has_relation(atom.relation))
+        {
             std::cout << "Relation " << atom.relation << " does not exist." << std::endl;
             return;
         }
@@ -202,7 +232,8 @@ static void handle_query(const std::string& tid, const std::string& query_text) 
     txn->set_status(TransactionStatus::ACTIVE);
     Status result = cmd->execute();
 
-    if (result == Status::SUSPENDED) {
+    if (result == Status::SUSPENDED)
+    {
         txn->set_pending_command(std::move(cmd));
         txn->set_status(TransactionStatus::SUSPENDED);
         std::cout << "Transaction " << tid << " was suspended." << std::endl;
@@ -215,47 +246,65 @@ static void handle_query(const std::string& tid, const std::string& query_text) 
     std::cout << txn->get_command_elapsed_ms() << " ms" << std::endl;
 }
 
-// ── REPL ─────────────────────────────────────────────────────────────────────
+// The main processing loop
 
-int main() {
+int main()
+{
     init();
     std::string line;
-    while (true) {
+    while (true)
+    {
         std::cout << "> " << std::flush;
-        if (!std::getline(std::cin, line)) break;
+        if (!std::getline(std::cin, line))
+            break;
 
         std::istringstream iss(line);
         std::string cmd;
         iss >> cmd;
 
-        if (cmd == "QUIT") {
+        if (cmd == "QUIT")
+        {
             std::cout << "Goodbye!" << std::endl;
             break;
-        } else if (cmd == "BEGIN") {
+        }
+        else if (cmd == "BEGIN")
+        {
             std::string tid;
             iss >> tid;
             handle_begin(tid);
-        } else if (cmd == "COMMIT") {
+        }
+        else if (cmd == "COMMIT")
+        {
             std::string tid;
             iss >> tid;
             handle_commit(tid);
-        } else if (cmd == "ROLLBACK") {
+        }
+        else if (cmd == "ROLLBACK")
+        {
             std::string tid;
             iss >> tid;
             handle_rollback(tid);
-        } else if (cmd == "RESUME") {
+        }
+        else if (cmd == "RESUME")
+        {
             std::string tid;
             iss >> tid;
             handle_resume(tid);
-        } else if (cmd == "ADD") {
+        }
+        else if (cmd == "ADD")
+        {
             std::string tid, rel, filepath;
             iss >> tid >> rel >> filepath;
             handle_add(tid, rel, filepath);
-        } else if (cmd == "DELETE") {
+        }
+        else if (cmd == "DELETE")
+        {
             std::string tid, rel, filepath;
             iss >> tid >> rel >> filepath;
             handle_delete(tid, rel, filepath);
-        } else if (cmd == "QUERY") {
+        }
+        else if (cmd == "QUERY")
+        {
             std::string tid;
             iss >> tid;
             // Rest of the line is the query text.
@@ -266,7 +315,9 @@ int main() {
             if (start != std::string::npos)
                 query_text = query_text.substr(start);
             handle_query(tid, query_text);
-        } else if (!cmd.empty()) {
+        }
+        else if (!cmd.empty())
+        {
             std::cout << "Unknown command: " << cmd << std::endl;
         }
     }

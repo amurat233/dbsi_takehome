@@ -1,6 +1,8 @@
-# DBSI — Database Systems Implementation
+# DBSI - Database Systems Implementation
 
-A single-threaded database system simulating concurrent transactions with 2PL locking, predicate locks, and deadlock detection.
+This is a single threaded database concurrency and lock management simulation. It implements strict 2PL, predicate locks, and deadlock detection.
+
+All code written for the course "A12089S1 Database Systems Implementation 2025/26".
 
 ## Build
 
@@ -53,11 +55,23 @@ Runs all 8 test scripts and diffs output against expected results. Tests are pro
 | 06 | query_suspend | Query suspended mid-evaluation, resumes correctly |
 | 07 | predicate_lock | Phantom prevention via predicate locks |
 | 08 | deadlock | Deadlock detection, youngest transaction rolled back |
+| 09 | appendix_a | Runs through the entire example in the appendix |
 
 Run a single test:
 
 ```
 ./tests/run_tests.sh 04
+```
+
+## Benchamark
+
+For benchmarking I use a different script to run all the tests from Question 3.a) to `main.cpp`. This script gets rid of the string parsing and output features, and has some extra utils for running each benchmark, such as timing, counting of tuples added, counting of tuples deleted, and counting of tuples returned by query. This script is `bench_main.cpp`.
+
+To compile and run simply run
+
+```
+make dbsi_bench
+./dbsi_bench
 ```
 
 ## Project structure
@@ -89,14 +103,3 @@ source/
 │   └── *.expected           # Expected output
 └── Makefile
 ```
-
-## Recommended implementation order
-
-[X] **parser.cpp** — CSV reading + query string parsing (no dependencies)
-[X] **relation.cpp** — Insert, remove, index lookup (depends on common.h)
-[X] **wait_for_graph.cpp** — Cycle detection (self-contained)
-[X] **lock_manager.cpp** — Conflict checking, predicate locks, deadlock (depends on wait_for_graph)
-[X] **transaction.cpp** — Commit/rollback with undo log (depends on lock_manager, relation)
-[X] **command.cpp** — AddCommand, DeleteCommand (depends on lock_manager, relation, transaction)
-[X] **command.cpp** — QueryIterator + QueryCommand (depends on everything)
-[X] **main.cpp** — Wire it all together

@@ -14,7 +14,7 @@
 class Transaction;
 class Database;
 
-// ── Lock Control Block ───────────────────────────────────────────────────────
+// Lock Control Block (LCB)
 
 struct LCB
 {
@@ -22,10 +22,8 @@ struct LCB
     ResourceKey key;
     LockType type;
     LockStatus status;
-    size_t seq;  // Global sequence number — used to enforce cross-key fairness.
+    size_t seq; // Global sequence number — used to enforce cross-key fairness.
 };
-
-// ── Lock Manager ─────────────────────────────────────────────────────────────
 
 class LockManager
 {
@@ -63,13 +61,13 @@ public:
 private:
     std::unordered_map<ResourceKey, std::list<LCB>, ResourceKeyHash> lock_table_;
 
-    // Built incrementally from request_lock() calls — maps txn ID to Transaction*.
+    // Built incrementally from request_lock() calls - maps txn ID to Transaction*.
     std::unordered_map<std::string, Transaction *> txns_;
 
     // Registry of ALL EXCLUSIVE_ADD locks (active + suspended).
     // A predicate lock conflicts with an active ADD in its range unconditionally,
     // and with a suspended ADD in its range only if that ADD has a lower seq
-    // (starvation prevention: don't let a newer predicate jump the queue).
+    // This way we do not let newer add locks jump the queue in front of predicate locks.
     std::unordered_set<LCB *> add_locks_;
 
     // Monotonic counter assigned to each new LCB for cross-key ordering.
@@ -79,33 +77,31 @@ private:
     Database *db_ = nullptr;
     std::vector<std::string> rolled_back_txns_;
 
-    // ── Conflict detection helpers ────────────────────────────────────────
+    // Conflict detection helpers
 
-    // Returns the set of txn IDs with conflicting locks.
+    // Returns the set of txn IDs with conflicting locks to the one you are trying to request now.
     // `stop_at` limits same-key queue scanning (pass queue.end() for new requests).
     std::unordered_set<std::string> find_conflicts(const std::string &txn_id,
-                                                    LockType type,
-                                                    const ResourceKey &key,
-                                                    std::list<LCB>::const_iterator stop_at,
-                                                    size_t req_seq);
+                                                   LockType type,
+                                                   const ResourceKey &key,
+                                                   std::list<LCB>::const_iterator stop_at,
+                                                   size_t req_seq);
 
     // Same-key conflicts: walks the queue for `key` up to (but not including)
     // `stop_at`, checking the compatibility matrix against ALL locks (active +
-    // suspended) from other txns.  This enforces queue-order fairness.
-    // Pass queue.end() to check the entire queue (for new lock requests).
+    // suspended) from other txns.
     void find_same_key_conflicts(const std::string &txn_id,
+                                 LockType type,
+                                 const ResourceKey &key,
+                                 std::unordered_set<std::string> &out,
+                                 std::list<LCB>::const_iterator stop_at);
+
+    // Cross-key conflicts: ADD vs predicate locks, PREDICATE vs active adds.
+    void find_cross_key_conflicts(const std::string &txn_id,
                                   LockType type,
                                   const ResourceKey &key,
                                   std::unordered_set<std::string> &out,
-                                  std::list<LCB>::const_iterator stop_at);
-
-    // Cross-key conflicts: ADD vs predicate locks, PREDICATE vs active adds.
-    // Also checks suspended cross-key locks with lower seq for starvation prevention.
-    void find_cross_key_conflicts(const std::string &txn_id,
-                                   LockType type,
-                                   const ResourceKey &key,
-                                   std::unordered_set<std::string> &out,
-                                   size_t req_seq);
+                                  size_t req_seq);
 
     // Lock compatibility matrix. Returns true if `held` and `requested` are compatible.
     static bool compatible(LockType held, LockType requested);
