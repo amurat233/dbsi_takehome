@@ -2,7 +2,7 @@
 
 # Compiled binaries
 source/dbsi
-source/dbsi_asan
+source/dbsi_bench
 
 # Object files
 *.o
