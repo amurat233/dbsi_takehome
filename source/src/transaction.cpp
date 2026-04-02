@@ -25,10 +25,8 @@ long long Transaction::get_command_elapsed_ms() const {
 // ── Lock tracking ────────────────────────────────────────────────────────────
 
 void Transaction::add_lock(std::list<LCB>::iterator lcb) {
-    for (const auto& existing : locks_) {
-        if (existing == lcb) return;  // already tracked
-    }
-    locks_.push_back(lcb);
+    if (lock_set_.insert(&(*lcb)).second)
+        locks_.push_back(lcb);
 }
 
 void Transaction::log_action(ActionType type, const std::string& rel, int a, int b) {
@@ -42,6 +40,7 @@ void Transaction::commit(LockManager& lm) {
         lm.release_lock(lcb);
     }
     locks_.clear();
+    lock_set_.clear();
     actions_.clear();
     lm.transaction_finished(tid_);
 }
@@ -62,6 +61,7 @@ void Transaction::rollback(LockManager& lm, Database& db) {
         lm.release_lock(lcb);
     }
     locks_.clear();
+    lock_set_.clear();
     actions_.clear();
     lm.transaction_finished(tid_);
 }

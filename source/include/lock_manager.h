@@ -66,13 +66,11 @@ private:
     // Built incrementally from request_lock() calls — maps txn ID to Transaction*.
     std::unordered_map<std::string, Transaction *> txns_;
 
-    // Registry of all active EXCLUSIVE_ADD locks, for predicate conflict checks.
-    std::vector<LCB *> active_add_locks_;
-
-    // Registry of ALL EXCLUSIVE_ADD locks (active + suspended), for cross-key
-    // starvation prevention.  A predicate lock with a higher seq than a
-    // suspended add lock will not be granted.
-    std::vector<LCB *> all_add_locks_;
+    // Registry of ALL EXCLUSIVE_ADD locks (active + suspended).
+    // A predicate lock conflicts with an active ADD in its range unconditionally,
+    // and with a suspended ADD in its range only if that ADD has a lower seq
+    // (starvation prevention: don't let a newer predicate jump the queue).
+    std::unordered_set<LCB *> add_locks_;
 
     // Monotonic counter assigned to each new LCB for cross-key ordering.
     size_t next_seq_ = 0;

@@ -260,4 +260,86 @@ _See source code provided_
   + *For each update file, start a fresh transaction and delete the data in the file, but leave the transaction open. Once you have processed all files, roll back all transactions. Record the total deletion times and the total rollback times.*
   + *Start a fresh transaction, delete all update files, and commit the transaction. Record the total deletion time and the commit time.*
   + *Start a transaction, evaluate all queries, and commit the transaction. For each query, record the number of answers and the evaluation time. Furthermore, record the commit time. (10 marks)*
+
+#set align(center)
+
+#let xx(v) = if v == "" { [] } else { align(right, [#v]) }
+#let yy(v) = if v == "" { [] } else { align(right, [#v]) }
+
+#table(
+  columns: (auto, auto, 6em, 6em),
+  align: (left, left, right, right),
+  stroke: none,
+
+  // Header
+  table.hline(stroke: 1pt),
+  table.header([], [Action], [Time (ms)], [\# of Answers]),
+  table.hline(stroke: 0.5pt),
+
+  // Step 1
+  table.cell(rowspan: 2)[Step 1],
+  [Import:], [34938], [],
+  [Rollback:], [14536], [],
+  table.hline(stroke: 0.5pt),
+
+  // Step 2
+  table.cell(rowspan: 2)[Step 2],
+  [Import:], [20288], [],
+  [Commit:], [10408], [],
+  table.hline(stroke: 0.5pt),
+
+  // Step 3 queries + commit
+  table.cell(rowspan: 15)[Step 3],
+  [Query 1:], [3], [4],
+  [Query 2:], [767], [264],
+  [Query 3:], [0], [6],
+  [Query 4:], [0], [34],
+  [Query 5:], [1], [719],
+  [Query 6:], [687], [1048532],
+  [Query 7:], [0], [67],
+  [Query 8:], [33], [7790],
+  [Query 9:], [5055], [27247],
+  [Query 10:], [0], [4],
+  [Query 11:], [0], [224],
+  [Query 12:], [1], [15],
+  [Query 13:], [1], [472],
+  [Query 14:], [632], [795970],
+  [Commit:], [2024], [],
+  table.hline(stroke: 0.5pt),
+
+  // Step 4
+  table.cell(rowspan: 2)[Step 4],
+  [Deletion:], [636], [],
+  [Rollback:], [428], [],
+  table.hline(stroke: 0.5pt),
+
+  // Step 5
+  table.cell(rowspan: 2)[Step 5],
+  [Deletion:], [934], [],
+  [Commit:], [341], [],
+  table.hline(stroke: 0.5pt),
+
+  // Step 6 queries + commit
+  table.cell(rowspan: 15)[Step 6],
+  [Query 1:], [0], [0],
+  [Query 2:], [0], [0],
+  [Query 3:], [0], [0],
+  [Query 4:], [0], [0],
+  [Query 5:], [0], [0],
+  [Query 6:], [652], [923871],
+  [Query 7:], [0], [0],
+  [Query 8:], [19], [4040],
+  [Query 9:], [4339], [22522],
+  [Query 10:], [0], [0],
+  [Query 11:], [0], [186],
+  [Query 12:], [1], [9],
+  [Query 13:], [1], [413],
+  [Query 14:], [597], [701364],
+  [Commit:], [1475], [],
+  table.hline(stroke: 1pt),
+)
+
+#set align(left)
+
+
 + *Discuss the performance of your system in a few sentences. In particular, comment on how the number of open transactions affects the scalability of your system. (5 marks)*

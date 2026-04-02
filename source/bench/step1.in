@@ -1,0 +1,24 @@
+BEGIN T1
+ADD T1 advisor bench_data/data/advisor
+ADD T1 degreeFrom bench_data/data/degreeFrom
+ADD T1 doctoralDegreeFrom bench_data/data/doctoralDegreeFrom
+ADD T1 emailAddress bench_data/data/emailAddress
+ADD T1 hasAlumnus bench_data/data/hasAlumnus
+ADD T1 headOf bench_data/data/headOf
+ADD T1 imports bench_data/data/imports
+ADD T1 mastersDegreeFrom bench_data/data/mastersDegreeFrom
+ADD T1 member bench_data/data/member
+ADD T1 memberOf bench_data/data/memberOf
+ADD T1 name bench_data/data/name
+ADD T1 publicationAuthor bench_data/data/publicationAuthor
+ADD T1 researchInterest bench_data/data/researchInterest
+ADD T1 subOrganizationOf bench_data/data/subOrganizationOf
+ADD T1 takesCourse bench_data/data/takesCourse
+ADD T1 teacherOf bench_data/data/teacherOf
+ADD T1 teachingAssistantOf bench_data/data/teachingAssistantOf
+ADD T1 telephone bench_data/data/telephone
+ADD T1 type bench_data/data/type
+ADD T1 undergraduateDegreeFrom bench_data/data/undergraduateDegreeFrom
+ADD T1 worksFor bench_data/data/worksFor
+ROLLBACK T1
+QUIT

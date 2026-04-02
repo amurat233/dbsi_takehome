@@ -1,0 +1,40 @@
+BEGIN T_setup
+ADD T_setup advisor bench_data/data/advisor
+ADD T_setup degreeFrom bench_data/data/degreeFrom
+ADD T_setup doctoralDegreeFrom bench_data/data/doctoralDegreeFrom
+ADD T_setup emailAddress bench_data/data/emailAddress
+ADD T_setup hasAlumnus bench_data/data/hasAlumnus
+ADD T_setup headOf bench_data/data/headOf
+ADD T_setup imports bench_data/data/imports
+ADD T_setup mastersDegreeFrom bench_data/data/mastersDegreeFrom
+ADD T_setup member bench_data/data/member
+ADD T_setup memberOf bench_data/data/memberOf
+ADD T_setup name bench_data/data/name
+ADD T_setup publicationAuthor bench_data/data/publicationAuthor
+ADD T_setup researchInterest bench_data/data/researchInterest
+ADD T_setup subOrganizationOf bench_data/data/subOrganizationOf
+ADD T_setup takesCourse bench_data/data/takesCourse
+ADD T_setup teacherOf bench_data/data/teacherOf
+ADD T_setup teachingAssistantOf bench_data/data/teachingAssistantOf
+ADD T_setup telephone bench_data/data/telephone
+ADD T_setup type bench_data/data/type
+ADD T_setup undergraduateDegreeFrom bench_data/data/undergraduateDegreeFrom
+ADD T_setup worksFor bench_data/data/worksFor
+COMMIT T_setup
+BEGIN T1
+QUERY T1 takesCourse(X,2633), type(X,2636)
+QUERY T1 type(Y,1208), subOrganizationOf(Z,Y), type(Z,741), undergraduateDegreeFrom(X,Y), type(X,2636), memberOf(X,Z)
+QUERY T1 publicationAuthor(X,3), type(X,2629)
+QUERY T1 worksFor(X,4), type(X,20), emailAddress(X,Y2), telephone(X,Y3), name(X,Y1)
+QUERY T1 memberOf(X,4), type(X,19)
+QUERY T1 type(X,2637)
+QUERY T1 teacherOf(43,Y), type(Y,1210), takesCourse(X,Y), type(X,2637)
+QUERY T1 subOrganizationOf(Y,740), type(Y,741), memberOf(X,Y), type(X,2637), emailAddress(X,Z)
+QUERY T1 type(Y,18), teacherOf(Y,Z), type(Z,1210), advisor(X,Y), type(X,2637), takesCourse(X,Z)
+QUERY T1 takesCourse(X,2633), type(X,2637)
+QUERY T1 subOrganizationOf(X,740), type(X,96510)
+QUERY T1 subOrganizationOf(Y,740), type(Y,741), worksFor(X,Y), type(X,24908)
+QUERY T1 hasAlumnus(740,X), type(X,19)
+QUERY T1 type(X,96534)
+COMMIT T1
+QUIT

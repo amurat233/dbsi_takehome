@@ -1,0 +1,36 @@
+BEGIN T_setup
+ADD T_setup advisor bench_data/data/advisor
+ADD T_setup degreeFrom bench_data/data/degreeFrom
+ADD T_setup doctoralDegreeFrom bench_data/data/doctoralDegreeFrom
+ADD T_setup emailAddress bench_data/data/emailAddress
+ADD T_setup hasAlumnus bench_data/data/hasAlumnus
+ADD T_setup headOf bench_data/data/headOf
+ADD T_setup imports bench_data/data/imports
+ADD T_setup mastersDegreeFrom bench_data/data/mastersDegreeFrom
+ADD T_setup member bench_data/data/member
+ADD T_setup memberOf bench_data/data/memberOf
+ADD T_setup name bench_data/data/name
+ADD T_setup publicationAuthor bench_data/data/publicationAuthor
+ADD T_setup researchInterest bench_data/data/researchInterest
+ADD T_setup subOrganizationOf bench_data/data/subOrganizationOf
+ADD T_setup takesCourse bench_data/data/takesCourse
+ADD T_setup teacherOf bench_data/data/teacherOf
+ADD T_setup teachingAssistantOf bench_data/data/teachingAssistantOf
+ADD T_setup telephone bench_data/data/telephone
+ADD T_setup type bench_data/data/type
+ADD T_setup undergraduateDegreeFrom bench_data/data/undergraduateDegreeFrom
+ADD T_setup worksFor bench_data/data/worksFor
+COMMIT T_setup
+BEGIN T1
+DELETE T1 type bench_data/updates/01-type
+DELETE T1 memberOf bench_data/updates/02-memberOf
+DELETE T1 worksFor bench_data/updates/03-worksFor
+DELETE T1 takesCourse bench_data/updates/04-takesCourse
+DELETE T1 takesCourse bench_data/updates/05-takesCourse
+DELETE T1 type bench_data/updates/06-type
+DELETE T1 takesCourse bench_data/updates/07-takesCourse
+DELETE T1 takesCourse bench_data/updates/08-takesCourse
+DELETE T1 takesCourse bench_data/updates/09-takesCourse
+DELETE T1 memberOf bench_data/updates/10-memberOf
+COMMIT T1
+QUIT

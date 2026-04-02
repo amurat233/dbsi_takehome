@@ -2,7 +2,6 @@
 #include "transaction.h"
 #include "database.h"
 
-#include <algorithm>
 #include <iostream>
 
 // ── Constructor ──────────────────────────────────────────────────────────────
@@ -72,7 +71,9 @@ void LockManager::find_cross_key_conflicts(const std::string &txn_id,
 {
     if (type == LockType::EXCLUSIVE_ADD)
     {
-        // An ADD on R(a,b) conflicts with active predicate locks at R(a,*), R(*,b), R(*,*)
+        // An ADD on R(a,b) conflicts with predicate locks at R(a,*), R(*,b), R(*,*).
+        // Active predicate locks conflict unconditionally; suspended ones only if
+        // they arrived before this request (lower seq), to prevent starvation.
         ResourceKey pred_keys[3] = {
             {key.rel, key.col1, INT_MIN},
             {key.rel, INT_MIN, key.col2},
@@ -85,61 +86,32 @@ void LockManager::find_cross_key_conflicts(const std::string &txn_id,
 
             for (const auto &lcb : it->second)
             {
-                if (lcb.txn_id != txn_id &&
-                    lcb.status == LockStatus::ACTIVE &&
-                    lcb.type == LockType::PREDICATE)
-                {
+                if (lcb.txn_id == txn_id) continue;
+                if (lcb.type != LockType::PREDICATE) continue;
+                bool conflicts = (lcb.status == LockStatus::ACTIVE) ||
+                                 (lcb.status == LockStatus::SUSPENDED && lcb.seq < req_seq);
+                if (conflicts)
                     out.insert(lcb.txn_id);
-                }
-            }
-        }
-
-        // Also check suspended predicate locks that arrived before us (lower seq).
-        // This prevents predicate lock starvation of ADD requests.
-        for (const auto &pk : pred_keys)
-        {
-            auto it = lock_table_.find(pk);
-            if (it == lock_table_.end()) continue;
-
-            for (const auto &lcb : it->second)
-            {
-                if (lcb.txn_id != txn_id &&
-                    lcb.status == LockStatus::SUSPENDED &&
-                    lcb.type == LockType::PREDICATE &&
-                    lcb.seq < req_seq)
-                {
-                    out.insert(lcb.txn_id);
-                }
             }
         }
     }
     else if (type == LockType::PREDICATE)
     {
-        // Conflicts with active EXCLUSIVE_ADD locks within range
-        for (const auto *lcb : active_add_locks_)
+        // Conflicts with EXCLUSIVE_ADD locks within range.
+        // Active ADD locks conflict unconditionally; suspended ones only if they
+        // arrived before this request (lower seq), to prevent starvation.
+        for (const auto *lcb : add_locks_)
         {
             if (lcb->txn_id == txn_id) continue;
             if (lcb->key.rel != key.rel) continue;
 
             bool col1_match = (key.col1 == INT_MIN || key.col1 == lcb->key.col1);
             bool col2_match = (key.col2 == INT_MIN || key.col2 == lcb->key.col2);
+            if (!col1_match || !col2_match) continue;
 
-            if (col1_match && col2_match)
-                out.insert(lcb->txn_id);
-        }
-
-        // Also check suspended EXCLUSIVE_ADD locks that arrived before us (lower seq).
-        // This prevents ADD starvation by new predicate locks.
-        for (const auto *lcb : all_add_locks_)
-        {
-            if (lcb->txn_id == txn_id) continue;
-            if (lcb->status == LockStatus::ACTIVE) continue; // already covered above
-            if (lcb->key.rel != key.rel) continue;
-
-            bool col1_match = (key.col1 == INT_MIN || key.col1 == lcb->key.col1);
-            bool col2_match = (key.col2 == INT_MIN || key.col2 == lcb->key.col2);
-
-            if (col1_match && col2_match && lcb->seq < req_seq)
+            bool conflicts = (lcb->status == LockStatus::ACTIVE) ||
+                             (lcb->status == LockStatus::SUSPENDED && lcb->seq < req_seq);
+            if (conflicts)
                 out.insert(lcb->txn_id);
         }
     }
@@ -189,7 +161,7 @@ Status LockManager::request_lock(Transaction &txn,
                 {
                     it->status = LockStatus::ACTIVE;
                     if (type == LockType::EXCLUSIVE_ADD)
-                        active_add_locks_.push_back(&(*it));
+                        add_locks_.insert(&(*it));
                     lcb_out = it;
                     return Status::OK;
                 }
@@ -215,10 +187,7 @@ Status LockManager::request_lock(Transaction &txn,
         queue.push_back({tid, key, type, LockStatus::ACTIVE, seq});
         lcb_out = std::prev(queue.end());
         if (type == LockType::EXCLUSIVE_ADD)
-        {
-            active_add_locks_.push_back(&(*lcb_out));
-            all_add_locks_.push_back(&(*lcb_out));
-        }
+            add_locks_.insert(&(*lcb_out));
         return Status::OK;
     }
 
@@ -264,10 +233,7 @@ Status LockManager::request_lock(Transaction &txn,
             queue2.push_back({tid, key, type, LockStatus::ACTIVE, seq});
             lcb_out = std::prev(queue2.end());
             if (type == LockType::EXCLUSIVE_ADD)
-            {
-                active_add_locks_.push_back(&(*lcb_out));
-                all_add_locks_.push_back(&(*lcb_out));
-            }
+                add_locks_.insert(&(*lcb_out));
             return Status::OK;
         }
 
@@ -282,7 +248,7 @@ Status LockManager::request_lock(Transaction &txn,
     suspend_queue.push_back({tid, key, type, LockStatus::SUSPENDED, seq});
     lcb_out = std::prev(suspend_queue.end());
     if (type == LockType::EXCLUSIVE_ADD)
-        all_add_locks_.push_back(&(*lcb_out));
+        add_locks_.insert(&(*lcb_out));
     return Status::SUSPENDED;
 }
 
@@ -303,17 +269,7 @@ Status LockManager::release_lock(std::list<LCB>::iterator &lcb)
 {
     // Remove from add lock registries before erasing the LCB
     if (lcb->type == LockType::EXCLUSIVE_ADD)
-    {
-        if (lcb->status == LockStatus::ACTIVE)
-        {
-            auto it = std::find(active_add_locks_.begin(), active_add_locks_.end(), &(*lcb));
-            if (it != active_add_locks_.end())
-                active_add_locks_.erase(it);
-        }
-        auto it2 = std::find(all_add_locks_.begin(), all_add_locks_.end(), &(*lcb));
-        if (it2 != all_add_locks_.end())
-            all_add_locks_.erase(it2);
-    }
+        add_locks_.erase(&(*lcb));
 
     // Remove LCB from the queue
     const ResourceKey key = lcb->key;

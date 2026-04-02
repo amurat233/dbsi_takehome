@@ -7,6 +7,7 @@
 #include <list>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 // Forward declarations
@@ -71,6 +72,7 @@ private:
 
     std::vector<Action> actions_;                       // rollback log
     std::list<std::list<LCB>::iterator> locks_;         // held lock iterators
+    std::unordered_set<LCB*> lock_set_;                 // for O(1) duplicate detection
     std::unique_ptr<Command> pending_command_;           // suspended command
 };
 

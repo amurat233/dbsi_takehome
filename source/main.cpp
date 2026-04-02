@@ -48,18 +48,26 @@ static void handle_commit(const std::string& tid) {
     Transaction* txn = find_txn(tid);
     if (!txn) return;
 
+    txn->start_command_timer();
     txn->commit(lm);
+    long long elapsed = txn->get_command_elapsed_ms();
     transactions.erase(tid);
     std::cout << "Transaction " << tid << " was committed." << std::endl;
+    std::cout << "Command time:" << std::endl;
+    std::cout << elapsed << " ms" << std::endl;
 }
 
 static void handle_rollback(const std::string& tid) {
     Transaction* txn = find_txn(tid);
     if (!txn) return;
 
+    txn->start_command_timer();
     txn->rollback(lm, db);
+    long long elapsed = txn->get_command_elapsed_ms();
     transactions.erase(tid);
     std::cout << "Transaction " << tid << " was rolled back." << std::endl;
+    std::cout << "Command time:" << std::endl;
+    std::cout << elapsed << " ms" << std::endl;
 }
 
 static void handle_resume(const std::string& tid) {
