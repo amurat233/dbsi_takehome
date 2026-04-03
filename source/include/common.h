@@ -20,12 +20,6 @@ enum class LockType
     EXCLUSIVE_DELETE,
     PREDICATE
 };
-enum class LockStatus
-{
-    ACTIVE,
-    SUSPENDED
-};
-
 // DONE = idle, waiting for next command (not currently executing anything)
 enum class TransactionStatus
 {

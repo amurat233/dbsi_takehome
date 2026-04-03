@@ -32,10 +32,7 @@ Status AddCommand::execute()
         Status status = lm_.request_lock(txn_, LockType::EXCLUSIVE_ADD,
                                          ResourceKey{relation_name_, a, b}, lcb);
         if (status == Status::SUSPENDED)
-        {
-            txn_.add_lock(lcb);
             return Status::SUSPENDED;
-        }
         if (status == Status::FAIL)
             return Status::FAIL;
 
@@ -84,10 +81,7 @@ Status DeleteCommand::execute()
         Status status = lm_.request_lock(txn_, LockType::EXCLUSIVE_DELETE,
                                          ResourceKey{relation_name_, a, b}, lcb);
         if (status == Status::SUSPENDED)
-        {
-            txn_.add_lock(lcb);
             return Status::SUSPENDED;
-        }
         if (status == Status::FAIL)
             return Status::FAIL;
 
@@ -171,10 +165,7 @@ Status QueryIterator::next(std::map<std::string, int> &result_out)
             Status status = lm_.request_lock(txn_, LockType::PREDICATE,
                                              predicate_key(atom), lcb);
             if (status == Status::SUSPENDED)
-            {
-                txn_.add_lock(lcb);
                 return Status::SUSPENDED;
-            }
             if (status == Status::FAIL)
                 return Status::FAIL;
             if (status == Status::OK)
@@ -226,10 +217,7 @@ Status QueryIterator::next(std::map<std::string, int> &result_out)
         Status status = lm_.request_lock(txn_, LockType::SHARED,
                                          tuple_key(atom, *row), lcb);
         if (status == Status::SUSPENDED)
-        {
-            txn_.add_lock(lcb);
             return Status::SUSPENDED;
-        }
         if (status == Status::FAIL)
             return Status::FAIL;
         if (status == Status::OK)
