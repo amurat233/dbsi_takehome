@@ -4,7 +4,6 @@
 #include "common.h"
 #include "wait_for_graph.h"
 
-#include <list>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -14,36 +13,100 @@
 class Transaction;
 class Database;
 
-// Lock Control Block (LCB)
+// Lock Control Block — intrusive doubly-linked list node.
+// Each node can remove itself in O(1) without knowing its parent container.
+
+struct LCBList; // forward declare
 
 struct LCB
 {
     std::string txn_id;
     ResourceKey key;
     LockType type;
-    std::list<LCB> *parent_list;
+    LCBList *parent = nullptr;
+    LCB *prev = nullptr;
+    LCB *next = nullptr;
+};
+
+// Minimal intrusive doubly-linked list of LCBs.
+// Owns all nodes (allocates with new, frees with delete).
+
+struct LCBList
+{
+    LCB *head = nullptr;
+    LCB *tail = nullptr;
+
+    bool empty() const { return head == nullptr; }
+
+    LCB &front() const { return *head; }
+
+    // Append a new node and return a pointer to it.
+    LCB *push_back(LCB *node)
+    {
+        node->parent = this;
+        node->prev = tail;
+        node->next = nullptr;
+        if (tail)
+            tail->next = node;
+        else
+            head = node;
+        tail = node;
+        return node;
+    }
+
+    // Remove a node from the list. Does NOT free the node.
+    void remove(LCB *node)
+    {
+        if (node->prev)
+            node->prev->next = node->next;
+        else
+            head = node->next;
+        if (node->next)
+            node->next->prev = node->prev;
+        else
+            tail = node->prev;
+        node->prev = nullptr;
+        node->next = nullptr;
+    }
+
+    // Iteration support
+    struct Iterator
+    {
+        LCB *cur;
+        LCB &operator*() const { return *cur; }
+        LCB *operator->() const { return cur; }
+        Iterator &operator++()
+        {
+            cur = cur->next;
+            return *this;
+        }
+        bool operator!=(const Iterator &o) const { return cur != o.cur; }
+    };
+    Iterator begin() const { return {head}; }
+    Iterator end() const { return {nullptr}; }
 };
 
 class LockManager
 {
 public:
     LockManager();
+    ~LockManager();
 
     // Must be called before any deadlock-triggered rollback can occur.
     void set_database(Database *db) { db_ = db; }
 
     // Request a lock of the given type on `key` for the given transaction.
     // On success (immediate grant): sets lcb_out, returns OK.
-    // On conflict with no deadlock: suspends, returns SUSPENDED.
+    // On conflict with no deadlock: returns SUSPENDED (no LCB created).
     // On conflict with deadlock: rolls back youngest txn, may return OK or SUSPENDED or FAIL.
-    // If lock already held by this txn: returns DONE.
+    // If lock already held by this txn: sets lcb_out, returns DONE.
     Status request_lock(Transaction &txn,
                         LockType type,
                         const ResourceKey &key,
-                        std::list<LCB>::iterator &lcb_out);
+                        LCB *&lcb_out);
 
-    // Release a single lock. Caller (Transaction) iterates its own lock list.
-    Status release_lock(std::list<LCB>::iterator &lcb);
+    // Release a single lock. The node removes itself and is freed.
+    void release_lock(LCB *lcb);
 
     // Called after a transaction commits or rolls back to clean up WFG edges
     // and the internal txn pointer map.
@@ -55,7 +118,7 @@ public:
     void clear_rolled_back_txns() { rolled_back_txns_.clear(); }
 
 private:
-    std::unordered_map<ResourceKey, std::list<LCB>, ResourceKeyHash> lock_table_;
+    std::unordered_map<ResourceKey, LCBList, ResourceKeyHash> lock_table_;
 
     // Built incrementally from request_lock() calls - maps txn ID to Transaction*.
     std::unordered_map<std::string, Transaction *> txns_;
@@ -84,7 +147,7 @@ private:
                                   const ResourceKey &key,
                                   std::unordered_set<std::string> &out);
 
-    // Lock compatibility matrix. Returns true if `held` and `requested` are compatible.
+    // Lock compatibility matrix.
     static bool compatible(LockType held, LockType requested);
 };
 

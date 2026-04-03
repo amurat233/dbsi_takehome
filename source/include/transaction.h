@@ -4,7 +4,6 @@
 #include "common.h"
 
 #include <chrono>
-#include <list>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -44,9 +43,9 @@ public:
 
     // Lock tracking -------------------------------------------
 
-    // Store an iterator to a granted LCB so we can release it later.
-    void add_lock(std::list<LCB>::iterator lcb);
-    const std::list<std::list<LCB>::iterator> &get_locks() const { return locks_; }
+    // Store a pointer to a granted LCB so we can release it later.
+    void add_lock(LCB *lcb);
+    const std::vector<LCB *> &get_locks() const { return locks_; }
 
     // Rollback log -------------------------------------------
 
@@ -71,9 +70,9 @@ private:
     std::chrono::steady_clock::time_point start_time_;
     std::chrono::steady_clock::time_point command_start_time_;
 
-    std::vector<Action> actions_;               // rollback log
-    std::list<std::list<LCB>::iterator> locks_; // held lock iterators
-    std::unordered_set<LCB *> lock_set_;        // for O(1) duplicate detection
+    std::vector<Action> actions_;          // rollback log
+    std::vector<LCB *> locks_;             // held lock pointers
+    std::unordered_set<LCB *> lock_set_;   // for O(1) duplicate detection
     std::unique_ptr<Command> pending_command_;  // suspended command
 };
 

@@ -28,7 +28,7 @@ Status AddCommand::execute()
         int a = tuples_[current_index_].first;
         int b = tuples_[current_index_].second;
 
-        std::list<LCB>::iterator lcb;
+        LCB *lcb;
         Status status = lm_.request_lock(txn_, LockType::EXCLUSIVE_ADD,
                                          ResourceKey{relation_name_, a, b}, lcb);
         if (status == Status::SUSPENDED)
@@ -77,7 +77,7 @@ Status DeleteCommand::execute()
         int a = tuples_[current_index_].first;
         int b = tuples_[current_index_].second;
 
-        std::list<LCB>::iterator lcb;
+        LCB *lcb;
         Status status = lm_.request_lock(txn_, LockType::EXCLUSIVE_DELETE,
                                          ResourceKey{relation_name_, a, b}, lcb);
         if (status == Status::SUSPENDED)
@@ -161,7 +161,7 @@ Status QueryIterator::next(std::map<std::string, int> &result_out)
         // Cursor not yet opened at this level — request predicate lock and open
         if (!cursors_[level_].initialised)
         {
-            std::list<LCB>::iterator lcb;
+            LCB *lcb;
             Status status = lm_.request_lock(txn_, LockType::PREDICATE,
                                              predicate_key(atom), lcb);
             if (status == Status::SUSPENDED)
@@ -213,7 +213,7 @@ Status QueryIterator::next(std::map<std::string, int> &result_out)
         Row *row = cursors_[level_].rows[cursors_[level_].pos];
 
         // Request shared tuple lock
-        std::list<LCB>::iterator lcb;
+        LCB *lcb;
         Status status = lm_.request_lock(txn_, LockType::SHARED,
                                          tuple_key(atom, *row), lcb);
         if (status == Status::SUSPENDED)
