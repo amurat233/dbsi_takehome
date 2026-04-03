@@ -21,6 +21,7 @@ struct LCB
     std::string txn_id;
     ResourceKey key;
     LockType type;
+    std::list<LCB> *parent_list;
 };
 
 class LockManager

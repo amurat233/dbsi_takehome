@@ -151,7 +151,7 @@ Status LockManager::request_lock(Transaction &txn,
     {
         // Grant immediately
         auto &queue = lock_table_[key];
-        queue.push_back({tid, key, type});
+        queue.push_back({tid, key, type, &queue});
         lcb_out = std::prev(queue.end());
         if (type == LockType::EXCLUSIVE_ADD)
             add_locks_.insert(&(*lcb_out));
@@ -192,7 +192,7 @@ Status LockManager::request_lock(Transaction &txn,
         if (conflicts.empty())
         {
             auto &queue = lock_table_[key];
-            queue.push_back({tid, key, type});
+            queue.push_back({tid, key, type, &queue});
             lcb_out = std::prev(queue.end());
             if (type == LockType::EXCLUSIVE_ADD)
                 add_locks_.insert(&(*lcb_out));
@@ -217,15 +217,7 @@ Status LockManager::release_lock(std::list<LCB>::iterator &lcb)
     if (lcb->type == LockType::EXCLUSIVE_ADD)
         add_locks_.erase(&(*lcb));
 
-    const ResourceKey key = lcb->key;
-    auto table_it = lock_table_.find(key);
-    if (table_it != lock_table_.end())
-    {
-        table_it->second.erase(lcb);
-        if (table_it->second.empty())
-            lock_table_.erase(table_it);
-    }
-
+    lcb->parent_list->erase(lcb);
     return Status::OK;
 }
 
